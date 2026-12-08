@@ -46,10 +46,10 @@ export function sampleKeys(keys: Array<[number, number]>, p: number): number {
   return keys[keys.length - 1][1];
 }
 
-/** Sun elevation in degrees: 7° golden hour → 0.6° sunset → −6° civil night. */
+/** Sun elevation in degrees: 4.5° golden hour → 0.6° sunset → −6° civil night. */
 export const SUN_ELEVATION_KEYS: Array<[number, number]> = [
-  [0, 7],
-  [0.24, 4],
+  [0, 4.5],
+  [0.24, 3],
   [0.5, 0.6],
   [0.7, -6],
   [1, -7],
@@ -61,15 +61,15 @@ export const SUN_AZIMUTH_KEYS: Array<[number, number]> = [
 ];
 
 export const TURBIDITY_KEYS: Array<[number, number]> = [
-  [0, 8],
-  [0.45, 6],
+  [0, 10],
+  [0.45, 8],
   [0.75, 2],
   [1, 2],
 ];
 
 export const RAYLEIGH_KEYS: Array<[number, number]> = [
-  [0, 2.2],
-  [0.45, 3.2],
+  [0, 3],
+  [0.45, 3.4],
   [0.75, 0.6],
   [1, 0.6],
 ];

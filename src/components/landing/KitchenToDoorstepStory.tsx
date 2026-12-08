@@ -253,7 +253,7 @@ export function KitchenToDoorstepStory({
           <div className="liquid-glass-chip absolute bottom-5 right-4 sm:right-6 w-[min(260px,calc(100%-2rem))] rounded-2xl p-3.5">
             <div className="flex items-center justify-between font-mono-tech text-[10px] uppercase tracking-[0.18em] text-[#d2cec2]">
               <span>Thermal Vault</span>
-              <span data-sun-label>Sun +7.0°</span>
+              <span data-sun-label>Sun +4.5°</span>
             </div>
             <div className="mt-2 flex items-end gap-3">
               <div className="relative h-12 w-7 overflow-hidden rounded-md border border-white/25 bg-black/40">
