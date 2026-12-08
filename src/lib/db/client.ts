@@ -469,6 +469,9 @@ export async function getDb(): Promise<DbClient> {
       max: 10,
       idleTimeoutMillis: 15_000,
     });
+    pool.on("error", () => {
+      // Prevent idle Neon socket resets from crashing Node process
+    });
     attachDatabasePool(pool);
     const pgClient = makePgRunner(pool, pool);
     g.__corsoDbClient = pgClient;

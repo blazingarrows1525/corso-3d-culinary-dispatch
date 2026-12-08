@@ -1,50 +1,61 @@
 import dns from "node:dns";
 import type { PoolConfig } from "pg";
 
-async function resolveHostnameWithFallback(hostname: string): Promise<string | null> {
+const g = globalThis as typeof globalThis & {
+  __corsoPgConfigCache?: Map<string, PoolConfig>;
+};
+
+async function resolveViaPublicDns(hostname: string): Promise<string | null> {
   try {
-    const res = await dns.promises.lookup(hostname, { family: 4 });
-    return res.address;
+    const resolver = new dns.promises.Resolver();
+    resolver.setServers(["8.8.8.8", "1.1.1.1"]);
+    const addrs = await resolver.resolve4(hostname);
+    return addrs[0] || null;
   } catch {
-    try {
-      const resolver = new dns.promises.Resolver();
-      resolver.setServers(["8.8.8.8", "1.1.1.1"]);
-      const addrs = await resolver.resolve4(hostname);
-      return addrs[0] || null;
-    } catch {
-      return null;
-    }
+    return null;
   }
+}
+
+async function resolveOsDnsFast(hostname: string, timeoutMs = 450): Promise<string | null> {
+  return Promise.race([
+    dns.promises
+      .lookup(hostname, { family: 4 })
+      .then((res) => res.address)
+      .catch(() => null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs)),
+  ]);
 }
 
 /**
  * Builds pg PoolConfig/ClientConfig while preserving strict TLS SNI/certificate
- * verification (`verify-full`). Locally falls back to public DNS (8.8.8.8 / 1.1.1.1)
- * if the host OS resolver returns ENOTFOUND for Neon endpoints.
+ * verification (`verify-full`). Locally falls back rapidly to public DNS (8.8.8.8 / 1.1.1.1)
+ * if the host OS resolver stalls or returns ENOTFOUND for Neon endpoints.
  */
 export async function buildPgConfig(connectionString: string): Promise<PoolConfig> {
   if (process.env.VERCEL) {
     return { connectionString };
   }
 
+  g.__corsoPgConfigCache ??= new Map();
+  const cached = g.__corsoPgConfigCache.get(connectionString);
+  if (cached) return cached;
+
   try {
     const parsed = new URL(connectionString);
     const originalHost = parsed.hostname;
-    const osCanResolve = await dns.promises
-      .lookup(originalHost, { family: 4 })
-      .then(() => true)
-      .catch(() => false);
-
-    if (osCanResolve) {
-      return { connectionString };
+    const osAddr = await resolveOsDnsFast(originalHost, 450);
+    if (osAddr) {
+      const cfg = { connectionString };
+      g.__corsoPgConfigCache.set(connectionString, cfg);
+      return cfg;
     }
 
-    const fallbackIp = await resolveHostnameWithFallback(originalHost);
+    const fallbackIp = await resolveViaPublicDns(originalHost);
     if (!fallbackIp) {
       return { connectionString };
     }
 
-    return {
+    const cfg: PoolConfig = {
       host: fallbackIp,
       port: Number(parsed.port || 5432),
       user: decodeURIComponent(parsed.username),
@@ -55,6 +66,8 @@ export async function buildPgConfig(connectionString: string): Promise<PoolConfi
         rejectUnauthorized: true,
       },
     };
+    g.__corsoPgConfigCache.set(connectionString, cfg);
+    return cfg;
   } catch {
     return { connectionString };
   }
