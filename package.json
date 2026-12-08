@@ -12,6 +12,7 @@
     "lint": "eslint",
     "test": "tsx --test tests/security-and-domain.test.ts",
     "db:seed": "tsx scripts/seed.ts",
+    "build:3d": "node scripts/build-food-glb.mjs",
     "ml:gate": "python ml/train_and_gate.py"
   },
   "dependencies": {

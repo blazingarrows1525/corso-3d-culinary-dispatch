@@ -32,95 +32,43 @@ const MODEL_FILTERS: Array<{ id: "all" | Model3DType; label: string }> = [
 
 const DIETARY_CHIPS = ["All", "Vegan", "High Protein", "Spicy", "Gluten-Free", "Cold-Chain"];
 
-function DishBlueprintArt({
+function DishPosterArt({
+  name,
   modelType,
   targetTempC,
 }: {
+  name: string;
   modelType: Model3DType;
   targetTempC: number;
 }) {
   const hot = targetTempC >= 30;
-  const accent = hot ? "#ff6b2c" : "#38bdf8";
-  const ring = "#22d3a6";
-
   return (
-    <div className="relative h-24 w-full overflow-hidden rounded-xl border border-white/10 bg-gradient-to-br from-[#141925] via-[#0d1017] to-[#080a0f]">
-      <div
-        className="absolute -right-8 -top-8 h-28 w-28 rounded-full blur-2xl opacity-35"
-        style={{ backgroundColor: accent }}
+    <div className="relative h-44 w-full overflow-hidden rounded-xl border border-white/10 bg-[#0b0e16]">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={`/posters/${modelType}.webp`}
+        alt={`${name} studio 3D specimen render`}
+        width={800}
+        height={600}
+        loading="lazy"
+        decoding="async"
+        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
       />
-      <svg
-        viewBox="0 0 280 96"
-        className="relative h-full w-full"
-        aria-hidden="true"
-      >
-        <defs>
-          <pattern
-            id={`grid-${modelType}`}
-            width="16"
-            height="16"
-            patternUnits="userSpaceOnUse"
-          >
-            <path
-              d="M 16 0 L 0 0 0 16"
-              fill="none"
-              stroke="rgba(255,255,255,0.05)"
-              strokeWidth="0.7"
-            />
-          </pattern>
-        </defs>
-        <rect width="280" height="96" fill={`url(#grid-${modelType})`} />
-        <g transform="translate(215, 48)">
-          <circle r="31" fill="none" stroke={ring} strokeOpacity="0.35" strokeDasharray="4 3" />
-          <circle r="21" fill="none" stroke={accent} strokeWidth="1.5" strokeOpacity="0.85" />
-          {modelType === "ramen" && (
-            <>
-              <ellipse cx="0" cy="4" rx="16" ry="7" fill="none" stroke="#f5f1e8" strokeWidth="1.4" />
-              <path d="M-11 -4 Q-6 -12 -10 -18 M0 -5 Q5 -13 1 -20 M10 -4 Q14 -11 10 -17" fill="none" stroke={accent} strokeWidth="1.4" />
-            </>
-          )}
-          {modelType === "pizza" && (
-            <polygon points="0,-16 15,12 -15,12" fill="none" stroke={accent} strokeWidth="1.5" />
-          )}
-          {modelType === "burger" && (
-            <>
-              <path d="M-13 -3 C-13 -14 13 -14 13 -3 Z" fill="none" stroke="#f5b942" strokeWidth="1.4" />
-              <line x1="-14" y1="2" x2="14" y2="2" stroke={accent} strokeWidth="2.2" />
-              <line x1="-13" y1="7" x2="13" y2="7" stroke="#f5f1e8" strokeWidth="1.4" />
-            </>
-          )}
-          {modelType === "sushi" && (
-            <>
-              <rect x="-15" y="-6" width="12" height="10" rx="3" fill="none" stroke={accent} strokeWidth="1.4" />
-              <rect x="3" y="-6" width="12" height="10" rx="3" fill="none" stroke="#f5f1e8" strokeWidth="1.4" />
-            </>
-          )}
-          {(modelType === "bowl" || modelType === "dessert" || modelType === "beverage") && (
-            <polygon
-              points="0,-15 13,-7 13,8 0,15 -13,8 -13,-7"
-              fill="none"
-              stroke={accent}
-              strokeWidth="1.5"
-            />
-          )}
-        </g>
-        <text
-          x="14"
-          y="26"
-          fill="#8e8b82"
-          fontSize="9"
-          fontFamily="monospace"
-          letterSpacing="1.6"
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#08090c]/85 via-transparent to-[#08090c]/30" />
+      <div className="pointer-events-none absolute top-2.5 left-3 right-3 flex items-center justify-between gap-2 font-mono-tech text-[10px] uppercase tracking-wider">
+        <span className="rounded-md bg-[#08090c]/80 border border-white/10 px-2 py-0.5 text-[#f5f1e8]">
+          {modelType} 3D
+        </span>
+        <span
+          className={`rounded-md bg-[#08090c]/80 border px-2 py-0.5 ${
+            hot
+              ? "border-[#ff6b2c]/35 text-[#ff6b2c]"
+              : "border-[#38bdf8]/35 text-[#38bdf8]"
+          }`}
         >
-          SPECIMEN // {modelType.toUpperCase()}
-        </text>
-        <text x="14" y="45" fill="#f5f1e8" fontSize="11" fontFamily="monospace">
-          TARGET CORE: {targetTempC}°C
-        </text>
-        <text x="14" y="64" fill={ring} fontSize="9.5" fontFamily="monospace">
-          {hot ? "THERMAL VAULT SEAL READY" : "CRYO COLD-CHAIN ACTIVE"}
-        </text>
-      </svg>
+          {hot ? `HOT ${targetTempC}°C` : `CRYO ${targetTempC}°C`}
+        </span>
+      </div>
     </div>
   );
 }
@@ -131,6 +79,13 @@ export function ExploreClient({ restaurants, menuItems }: ExploreClientProps) {
   const [selectedModel, setSelectedModel] = useState<"all" | Model3DType>("all");
   const [selectedDietary, setSelectedDietary] = useState("All");
   const [selectedRestId, setSelectedRestId] = useState<string>("all");
+  const [showAllDishes, setShowAllDishes] = useState(false);
+
+  const isFiltered =
+    search.trim().length > 0 ||
+    selectedModel !== "all" ||
+    selectedDietary !== "All" ||
+    selectedRestId !== "all";
 
   const filteredItems = useMemo(() => {
     return menuItems.filter((item) => {
@@ -188,14 +143,14 @@ export function ExploreClient({ restaurants, menuItems }: ExploreClientProps) {
         </div>
 
         <div className="relative w-full lg:w-80">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#7b7973]" />
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#b0aca0]" />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search ramen, wagyu, matcha..."
             aria-label="Search dishes and kitchens"
-            className="w-full rounded-xl border border-white/15 bg-[#11131a] pl-10 pr-4 py-3 text-sm text-[#f5f1e8] placeholder:text-[#7b7973] focus:border-[#ff6b2c] focus:outline-none min-h-[44px]"
+            className="w-full rounded-xl border border-white/15 bg-[#11131a] pl-10 pr-4 py-3 text-sm text-[#f5f1e8] placeholder:text-[#b0aca0] focus:border-[#ff6b2c] focus:outline-none min-h-[44px]"
           />
         </div>
       </div>
@@ -215,7 +170,13 @@ export function ExploreClient({ restaurants, menuItems }: ExploreClientProps) {
             >
               <div>
                 <div className="flex items-center justify-between text-[11px] font-mono-tech">
-                  <span style={{ color: r.accentColor }}>{r.district}</span>
+                  <span className="inline-flex items-center gap-1.5 text-[#f5f1e8]">
+                    <span
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{ backgroundColor: r.accentColor }}
+                    />
+                    {r.district}
+                  </span>
                   <span className="inline-flex items-center gap-0.5 text-[#f5b942]">
                     <Star className="h-3 w-3 fill-[#f5b942]" />
                     {r.rating}
@@ -238,6 +199,7 @@ export function ExploreClient({ restaurants, menuItems }: ExploreClientProps) {
                 </button>
                 <Link
                   href={`/restaurants/${r.slug}`}
+                  prefetch={false}
                   className="inline-flex items-center gap-1 text-[11px] text-[#f5f1e8] hover:text-[#ff6b2c]"
                 >
                   <span>Store</span>
@@ -269,7 +231,7 @@ export function ExploreClient({ restaurants, menuItems }: ExploreClientProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono-tech text-[10px] uppercase tracking-wider text-[#7b7973] mr-1">
+          <span className="font-mono-tech text-[10px] uppercase tracking-wider text-[#b0aca0] mr-1">
             Dietary:
           </span>
           {DIETARY_CHIPS.map((tag) => (
@@ -277,7 +239,7 @@ export function ExploreClient({ restaurants, menuItems }: ExploreClientProps) {
               key={tag}
               type="button"
               onClick={() => setSelectedDietary(tag)}
-              className={`rounded-full border px-3 py-1 text-[11px] transition cursor-pointer ${
+              className={`min-h-[34px] rounded-full border px-3.5 py-1.5 text-xs transition cursor-pointer ${
                 selectedDietary === tag
                   ? "border-[#22d3a6] bg-[#22d3a6]/15 text-[#22d3a6]"
                   : "border-white/10 bg-white/3 text-[#b7b3a8] hover:text-white"
@@ -295,79 +257,97 @@ export function ExploreClient({ restaurants, menuItems }: ExploreClientProps) {
           No dishes match those filters. Try clearing search or selecting All 3D Models.
         </div>
       ) : (
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredItems.map((item) => (
-            <div
-              key={item.id}
-              className="flex flex-col justify-between rounded-2xl border border-white/10 bg-[#11131a] p-5 hover:border-white/25 transition space-y-4"
-            >
-              <div className="space-y-2.5">
-                <DishBlueprintArt
-                  modelType={item.model3dType}
-                  targetTempC={item.targetTempC}
-                />
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono-tech text-[10px] uppercase tracking-wider text-[#22d3a6]">
-                    {item.restaurantName}
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-black/40 px-2 py-0.5 font-mono-tech text-[10px] text-[#ff6b2c]">
-                    <Thermometer className="h-3 w-3" />
-                    {item.targetTempC}°C
-                  </span>
-                </div>
-
-                <h3 className="font-display text-xl font-semibold text-[#f5f1e8]">
-                  {item.name}
-                </h3>
-
-                <p className="text-xs leading-relaxed text-[#b7b3a8] line-clamp-3">
-                  {item.description}
-                </p>
-
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  <span className="inline-flex items-center gap-1 rounded-md bg-[#ff6b2c]/12 px-2 py-0.5 font-mono-tech text-[10px] text-[#ff6b2c]">
-                    <Box className="h-3 w-3" />
-                    {item.model3dType.toUpperCase()} 3D
-                  </span>
-                  {item.dietaryTags.slice(0, 2).map((tag) => (
-                    <span
-                      key={tag}
-                      className="rounded-md border border-white/10 bg-white/4 px-2 py-0.5 text-[10px] text-[#b7b3a8]"
-                    >
-                      {tag}
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {(isFiltered || showAllDishes
+              ? filteredItems
+              : filteredItems.slice(0, 6)
+            ).map((item) => (
+              <div
+                key={item.id}
+                className="group min-w-0 flex flex-col justify-between rounded-2xl border border-white/10 bg-[#11131a] p-5 hover:border-white/25 transition space-y-4"
+              >
+                <div className="min-w-0 space-y-2.5">
+                  <DishPosterArt
+                    name={item.name}
+                    modelType={item.model3dType}
+                    targetTempC={item.targetTempC}
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono-tech text-[10px] uppercase tracking-wider text-[#22d3a6]">
+                      {item.restaurantName}
                     </span>
-                  ))}
-                  <span className="rounded-md border border-white/10 bg-white/4 px-2 py-0.5 font-mono-tech text-[10px] text-[#b7b3a8]">
-                    {item.calories} kcal • {item.proteinG}g P
-                  </span>
-                </div>
-              </div>
+                    <span className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-black/40 px-2 py-0.5 font-mono-tech text-[10px] text-[#ff6b2c]">
+                      <Thermometer className="h-3 w-3" />
+                      {item.targetTempC}°C
+                    </span>
+                  </div>
 
-              <div className="flex items-center justify-between gap-2 pt-3 border-t border-white/10">
-                <span className="font-mono-tech text-base font-bold text-[#f5f1e8]">
-                  ${(item.priceCents / 100).toFixed(2)}
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setInspectedDish(item)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#22d3a6]/40 bg-[#22d3a6]/10 px-3 py-2 text-xs font-medium text-[#22d3a6] hover:bg-[#22d3a6]/20 min-h-[40px] cursor-pointer"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    <span>Inspect 3D</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleQuickAdd(item)}
-                    className="inline-flex items-center gap-1 rounded-xl bg-[#ff6b2c] px-3.5 py-2 text-xs font-semibold text-[#08090c] hover:bg-[#ff7f47] min-h-[40px] cursor-pointer"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>Add</span>
-                  </button>
+                  <h3 className="font-display text-xl font-semibold text-[#f5f1e8]">
+                    {item.name}
+                  </h3>
+
+                  <p className="text-xs leading-relaxed text-[#b7b3a8] line-clamp-3">
+                    {item.description}
+                  </p>
+
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    <span className="inline-flex items-center gap-1 rounded-md bg-[#ff6b2c]/12 px-2 py-0.5 font-mono-tech text-[10px] text-[#ff6b2c]">
+                      <Box className="h-3 w-3" />
+                      {item.model3dType.toUpperCase()} 3D
+                    </span>
+                    {item.dietaryTags.slice(0, 2).map((tag) => (
+                      <span
+                        key={tag}
+                        className="rounded-md border border-white/10 bg-white/4 px-2 py-0.5 text-[10px] text-[#b7b3a8]"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                    <span className="rounded-md border border-white/10 bg-white/4 px-2 py-0.5 font-mono-tech text-[10px] text-[#b7b3a8]">
+                      {item.calories} kcal • {item.proteinG}g P
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-3 border-t border-white/10">
+                  <span className="font-mono-tech text-base font-bold text-[#f5f1e8]">
+                    ${(item.priceCents / 100).toFixed(2)}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setInspectedDish(item)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#22d3a6]/40 bg-[#22d3a6]/10 px-3 py-2 text-xs font-medium text-[#22d3a6] hover:bg-[#22d3a6]/20 min-h-[40px] cursor-pointer"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>Inspect 3D</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleQuickAdd(item)}
+                      className="inline-flex items-center gap-1 rounded-xl bg-[#ff6b2c] px-3.5 py-2 text-xs font-semibold text-[#08090c] hover:bg-[#ff7f47] min-h-[40px] cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Add</span>
+                    </button>
+                  </div>
                 </div>
               </div>
+            ))}
+          </div>
+
+          {!isFiltered && !showAllDishes && filteredItems.length > 6 && (
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                onClick={() => setShowAllDishes(true)}
+                className="min-h-[44px] rounded-xl border border-white/15 bg-white/6 px-6 py-2.5 text-sm font-medium text-[#f5f1e8] hover:bg-white/12 cursor-pointer"
+              >
+                Show All {filteredItems.length} 3D Dishes ({filteredItems.length - 6} more)
+              </button>
             </div>
-          ))}
+          )}
         </div>
       )}
     </div>

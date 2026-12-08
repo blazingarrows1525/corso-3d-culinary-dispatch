@@ -397,7 +397,7 @@ export function DualConciergeCore({
             onClick={handleQuickDemoCustomerLogin}
             className="rounded-xl bg-[#ff6b2c] px-4 py-2.5 text-xs font-semibold text-[#08090c] hover:bg-[#ff7f47] min-h-[42px] cursor-pointer"
           >
-            1-Click Demo Customer (Maya Lin)
+            1-Click Sandboxed Demo Customer
           </button>
           <Link
             href="/auth"
@@ -446,7 +446,7 @@ export function DualConciergeCore({
         {/* Context Order Picker + Actions */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0 flex-1">
-            <span className="font-mono-tech text-[10px] uppercase text-[#7b7973] shrink-0">
+            <span className="font-mono-tech text-[10px] uppercase text-[#b0aca0] shrink-0">
               Order:
             </span>
             <select
@@ -532,7 +532,7 @@ export function DualConciergeCore({
             value={newTicketSubject}
             onChange={(e) => setNewTicketSubject(e.target.value)}
             placeholder="Subject (e.g. Delivery instructions or temperature issue)"
-            className="w-full rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-xs text-[#f5f1e8] placeholder:text-[#7b7973] focus:border-[#22d3a6] focus:outline-none"
+            className="w-full rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-xs text-[#f5f1e8] placeholder:text-[#b0aca0] focus:border-[#22d3a6] focus:outline-none"
           />
           <div className="flex justify-end gap-2">
             {channelThreads.length > 0 && (
@@ -622,7 +622,7 @@ export function DualConciergeCore({
               key={msg.id}
               className={`flex flex-col ${isCustomer ? "items-end" : "items-start"}`}
             >
-              <div className="mb-1 flex items-center gap-1.5 text-[10px] font-mono-tech text-[#7b7973]">
+              <div className="mb-1 flex items-center gap-1.5 text-[10px] font-mono-tech text-[#b0aca0]">
                 {msg.senderType === "ai" && <Bot className="h-3 w-3 text-[#ff6b2c]" />}
                 {msg.senderType === "human_agent" && (
                   <UserCheck className="h-3 w-3 text-[#22d3a6]" />
@@ -784,7 +784,7 @@ export function DualConciergeCore({
                 ? "Message human specialist in real time..."
                 : "Create a ticket above to message human support..."
           }
-          className="flex-1 min-w-0 rounded-xl border border-white/15 bg-black/40 px-3.5 py-2.5 text-xs text-[#f5f1e8] placeholder:text-[#7b7973] focus:border-[#ff6b2c] focus:outline-none min-h-[42px]"
+          className="flex-1 min-w-0 rounded-xl border border-white/15 bg-black/40 px-3.5 py-2.5 text-xs text-[#f5f1e8] placeholder:text-[#b0aca0] focus:border-[#ff6b2c] focus:outline-none min-h-[42px]"
         />
         <button
           type="submit"

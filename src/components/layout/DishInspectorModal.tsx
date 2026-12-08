@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState } from "react";
 import {
   Flame,
@@ -12,8 +13,12 @@ import {
   X,
 } from "lucide-react";
 import { useCorso } from "@/components/providers/CorsoProvider";
-import { DishShowcase3D } from "@/components/three/DishShowcase3D";
 import type { DishModifierOption, MenuItem } from "@/lib/types";
+
+const LazyDishShowcase3D = dynamic(
+  () => import("@/components/three/DishShowcase3D").then((m) => m.DishShowcase3D),
+  { ssr: false }
+);
 
 function DishInspectorBody({
   dish,
@@ -25,7 +30,7 @@ function DishInspectorBody({
   const { addToCart, setCartOpen } = useCorso();
   const [exploded, setExploded] = useState(false);
   const [showThermalAura, setShowThermalAura] = useState(true);
-  const [autoSpin, setAutoSpin] = useState(true);
+  const [autoSpin, setAutoSpin] = useState(false);
   const [wireframeXray, setWireframeXray] = useState(false);
   const [selectedMods, setSelectedMods] = useState<DishModifierOption[]>([]);
   const [quantity, setQuantity] = useState(1);
@@ -82,7 +87,7 @@ function DishInspectorBody({
         </div>
 
         <div className="my-3 relative">
-          <DishShowcase3D
+          <LazyDishShowcase3D
             modelType={dish.model3dType}
             config={dish.model3dConfig}
             targetTempC={dish.targetTempC}
@@ -91,6 +96,7 @@ function DishInspectorBody({
             autoSpin={autoSpin}
             wireframeXray={wireframeXray}
             heightClass="h-[290px] sm:h-[360px]"
+            dishName={dish.name}
           />
         </div>
 
@@ -195,25 +201,25 @@ function DishInspectorBody({
               <div className="font-mono-tech text-sm font-bold text-[#f5f1e8]">
                 {dish.calories}
               </div>
-              <div className="text-[10px] text-[#7b7973] uppercase">kcal</div>
+              <div className="text-[10px] text-[#b0aca0] uppercase">kcal</div>
             </div>
             <div className="rounded-xl border border-white/10 bg-white/4 p-2.5 text-center">
               <div className="font-mono-tech text-sm font-bold text-[#22d3a6]">
                 {dish.proteinG}g
               </div>
-              <div className="text-[10px] text-[#7b7973] uppercase">Protein</div>
+              <div className="text-[10px] text-[#b0aca0] uppercase">Protein</div>
             </div>
             <div className="rounded-xl border border-white/10 bg-white/4 p-2.5 text-center">
               <div className="font-mono-tech text-sm font-bold text-[#f5f1e8]">
                 {dish.carbsG}g
               </div>
-              <div className="text-[10px] text-[#7b7973] uppercase">Carbs</div>
+              <div className="text-[10px] text-[#b0aca0] uppercase">Carbs</div>
             </div>
             <div className="rounded-xl border border-white/10 bg-white/4 p-2.5 text-center">
               <div className="font-mono-tech text-sm font-bold text-[#ff6b2c]">
                 {dish.targetTempC}°C
               </div>
-              <div className="text-[10px] text-[#7b7973] uppercase">Target</div>
+              <div className="text-[10px] text-[#b0aca0] uppercase">Target</div>
             </div>
           </div>
 
@@ -273,7 +279,7 @@ function DishInspectorBody({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="e.g. extra broth seal, light spice..."
-              className="w-full rounded-xl border border-white/15 bg-black/30 px-3.5 py-2.5 text-xs text-[#f5f1e8] placeholder:text-[#7b7973] focus:border-[#ff6b2c] focus:outline-none"
+              className="w-full rounded-xl border border-white/15 bg-black/30 px-3.5 py-2.5 text-xs text-[#f5f1e8] placeholder:text-[#b0aca0] focus:border-[#ff6b2c] focus:outline-none"
             />
           </div>
         </div>

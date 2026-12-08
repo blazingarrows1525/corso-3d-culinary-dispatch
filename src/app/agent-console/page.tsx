@@ -264,7 +264,7 @@ export default function AgentConsolePage() {
           {/* Active Chat Conversation */}
           <div className="lg:col-span-6 min-w-0 flex h-[620px] flex-col rounded-2xl border border-white/10 bg-[#0d1017] overflow-hidden">
             {!activeThread ? (
-              <div className="flex-1 flex items-center justify-center text-sm text-[#7b7973]">
+              <div className="flex-1 flex items-center justify-center text-sm text-[#b0aca0]">
                 Select a ticket from the queue.
               </div>
             ) : (
@@ -283,14 +283,14 @@ export default function AgentConsolePage() {
                       <button
                         type="button"
                         onClick={() => handleThreadAction("claim")}
-                        className="rounded-lg border border-[#22d3a6]/40 bg-[#22d3a6]/12 px-2.5 py-1 text-[11px] font-medium text-[#22d3a6] cursor-pointer"
+                        className="min-h-[32px] rounded-lg border border-[#22d3a6]/40 bg-[#22d3a6]/12 px-2.5 py-1 text-[11px] font-medium text-[#22d3a6] cursor-pointer"
                       >
                         Claim
                       </button>
                       <button
                         type="button"
                         onClick={() => handleThreadAction("set_priority", "urgent")}
-                        className="rounded-lg border border-[#f5b942]/40 bg-[#f5b942]/12 px-2.5 py-1 text-[11px] font-medium text-[#f5b942] cursor-pointer"
+                        className="min-h-[32px] rounded-lg border border-[#f5b942]/40 bg-[#f5b942]/12 px-2.5 py-1 text-[11px] font-medium text-[#f5b942] cursor-pointer"
                       >
                         Urgent
                       </button>
@@ -301,7 +301,7 @@ export default function AgentConsolePage() {
                             activeThread.status === "resolved" ? "reopen" : "resolve"
                           )
                         }
-                        className="rounded-lg border border-white/15 bg-white/6 px-2.5 py-1 text-[11px] text-[#f5f1e8] cursor-pointer"
+                        className="min-h-[32px] rounded-lg border border-white/15 bg-white/6 px-2.5 py-1 text-[11px] text-[#f5f1e8] cursor-pointer"
                       >
                         {activeThread.status === "resolved" ? "Reopen" : "Resolve"}
                       </button>
@@ -327,7 +327,7 @@ export default function AgentConsolePage() {
                       return (
                         <div
                           key={m.id}
-                          className="rounded-lg bg-white/5 px-3 py-1.5 text-center text-[11px] text-[#7b7973]"
+                          className="rounded-lg bg-white/5 px-3 py-1.5 text-center text-[11px] text-[#b0aca0]"
                         >
                           {m.content}
                         </div>
@@ -338,7 +338,7 @@ export default function AgentConsolePage() {
                         key={m.id}
                         className={`flex flex-col ${isAgent ? "items-end" : "items-start"}`}
                       >
-                        <span className="mb-1 font-mono-tech text-[10px] text-[#7b7973]">
+                        <span className="mb-1 font-mono-tech text-[10px] text-[#b0aca0]">
                           {m.senderName}
                           {m.isInternalNote ? " • INTERNAL NOTE (PRIVATE)" : ""}
                         </span>
@@ -491,7 +491,7 @@ export default function AgentConsolePage() {
                 </Link>
               </div>
             ) : (
-              <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4 text-xs text-[#7b7973] flex items-center gap-2">
+              <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4 text-xs text-[#b0aca0] flex items-center gap-2">
                 <AlertTriangle className="h-4 w-4" />
                 <span>No order linked to selected ticket.</span>
               </div>

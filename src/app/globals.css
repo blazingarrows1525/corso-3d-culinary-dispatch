@@ -6,8 +6,8 @@
   --bg-elevated: #171a22;
   --bg-glass: rgba(17, 19, 25, 0.78);
   --ink-cream: #f5f1e8;
-  --ink-secondary: #b7b3a8;
-  --ink-muted: #7b7973;
+  --ink-secondary: #c8c4b8;
+  --ink-muted: #b0aca0;
   --accent-ember: #ff6b2c;
   --accent-ember-glow: rgba(255, 107, 44, 0.25);
   --accent-emerald: #22d3a6;
@@ -23,7 +23,7 @@
   --color-foreground: var(--ink-cream);
   --font-display: var(--font-fraunces);
   --font-sans: var(--font-space-grotesk);
-  --font-mono: var(--font-jetbrains-mono);
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 html {
@@ -45,7 +45,7 @@ body {
 }
 
 .font-mono-tech {
-  font-family: var(--font-jetbrains-mono), monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 /* Architectural subtle film grain & telemetry grid */
@@ -57,9 +57,7 @@ body {
 }
 
 .glass-panel {
-  background: var(--bg-glass);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgba(14, 17, 25, 0.92);
   border: 1px solid var(--border-subtle);
 }
 
