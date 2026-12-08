@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import {
   encodeFeatures,
   runMlInference,
@@ -71,6 +72,23 @@ const pyRaw = execFileSync("python", ["ml/train_and_gate.py", "--predict-stdin"]
 });
 const pyResult = JSON.parse(pyRaw);
 assert.equal(pyResult.predictions.length, N);
+
+// The committed registry is built on Linux CI (the canonical platform). Other
+// OSes can train a slightly different model from the same seed, so compare
+// sklearn and TypeScript only when this machine reproduced the committed model.
+const committedSha = JSON.parse(
+  readFileSync(new URL("../src/lib/ml/model-registry.json", import.meta.url), "utf8")
+).artifactSha256;
+if (pyResult.artifactSha256 !== committedSha) {
+  const msg =
+    `Local retrain (${String(pyResult.artifactSha256).slice(0, 12)}) differs from the committed ` +
+    `CI-built registry (${String(committedSha).slice(0, 12)}); Python-TS parity is enforced on CI.`;
+  if (process.env.CI) {
+    assert.fail(msg);
+  }
+  console.log(`[SKIP] ${msg}`);
+  process.exit(0);
+}
 
 let maxDriftErr = 0;
 let maxLoErr = 0;
