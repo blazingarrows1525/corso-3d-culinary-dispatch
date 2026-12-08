@@ -1,0 +1,308 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { chromium } from "playwright";
+
+const BASE_URL = "http://127.0.0.1:3000";
+const SHOT_DIR =
+  "C:\\Users\\ASUS\\.gemini\\antigravity\\brain\\3a78a398-a8f6-4efe-91b9-febb0e35f9fa\\scratch";
+
+fs.mkdirSync(SHOT_DIR, { recursive: true });
+
+async function checkOverflow(page, label) {
+  const diff = await page.evaluate(() => {
+    const sw = document.documentElement.scrollWidth;
+    const cw = document.documentElement.clientWidth;
+    const offenders = [];
+    if (sw > cw) {
+      document.querySelectorAll("*").forEach((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.right > window.innerWidth + 1 || r.left < -1) {
+          offenders.push(`${el.tagName}.${el.className?.toString().slice(0, 40)} right=${Math.round(r.right)}`);
+        }
+      });
+    }
+    return { diff: sw - cw, sw, cw, offenders: offenders.slice(0, 5) };
+  });
+  assert.equal(
+    diff.diff,
+    0,
+    `Horizontal overflow on ${label}: scrollWidth=${diff.sw}, clientWidth=${diff.cw}, offenders=${diff.offenders.join("; ")}`
+  );
+}
+
+async function runApiSecurityChecks() {
+  console.log("[1/4] Running HTTP security headers & RBAC/rate-limit probes...");
+
+  const health = await fetch(`${BASE_URL}/api/health`);
+  assert.equal(health.status, 200);
+  const csp = health.headers.get("content-security-policy");
+  assert.ok(csp && csp.includes("default-src 'self'"), "CSP header must be active");
+  assert.equal(health.headers.get("x-frame-options"), "DENY");
+  assert.equal(health.headers.get("x-content-type-options"), "nosniff");
+
+  // Unauthenticated access blocked
+  const unauthOrders = await fetch(`${BASE_URL}/api/orders`);
+  assert.equal(unauthOrders.status, 401);
+
+  // Sign in as customer
+  const loginRes = await fetch(`${BASE_URL}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      email: "customer@corso.delivery",
+      password: "CorsoUser!2026",
+    }),
+  });
+  assert.equal(loginRes.status, 200);
+  const setCookie = loginRes.headers.get("set-cookie");
+  assert.ok(setCookie && setCookie.includes("HttpOnly"), "Session cookie must be HttpOnly");
+  const cookieHeader = setCookie.split(";")[0];
+
+  // Customer RBAC denied on ops & stage transition
+  const opsDenied = await fetch(`${BASE_URL}/api/ops/overview`, {
+    headers: { Cookie: cookieHeader },
+  });
+  assert.equal(opsDenied.status, 403);
+
+  const transitionDenied = await fetch(
+    `${BASE_URL}/api/orders/ORD-2026-9041/transition`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookieHeader },
+      body: JSON.stringify({ targetStage: "DELIVERED" }),
+    }
+  );
+  assert.equal(transitionDenied.status, 403);
+
+  // Brute force rate limit verification (10 per 5 min per IP+email)
+  let hit429 = false;
+  for (let i = 0; i < 12; i += 1) {
+    const r = await fetch(`${BASE_URL}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: "bruteforce-target@corso.delivery",
+        password: "WrongPassword123",
+      }),
+    });
+    if (r.status === 429) {
+      hit429 = true;
+      break;
+    }
+  }
+  assert.equal(hit429, true, "Rate limiter must return 429 on repeated brute-force login attempts");
+  // ML Gates API & SEO endpoints verification
+  const mlGet = await fetch(`${BASE_URL}/api/ml/gates`);
+  assert.equal(mlGet.status, 200);
+  const mlReport = await mlGet.json();
+  assert.equal(mlReport.gates.length, 6);
+  assert.equal(
+    mlReport.gates.every((g) => g.passed === true),
+    true,
+    "All 6 ML gates must report passed=true"
+  );
+
+  const mlShock = await fetch(`${BASE_URL}/api/ml/gates`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      targetTempC: 64,
+      distanceKm: 2.5,
+      courierSpeedKmh: 28,
+      ambientTempC: 18,
+      thermalVaultUpgrade: true,
+      prepWaitMin: 5,
+      maxTiltDeg: 18.5,
+      gForcePeak: 2.85,
+      district: "Tribeca",
+    }),
+  });
+  assert.equal(mlShock.status, 200);
+  const shockJson = await mlShock.json();
+  assert.equal(shockJson.inference.overallGateDecision, "BLOCK");
+
+  const [sitemapRes, robotsRes, feedRes] = await Promise.all([
+    fetch(`${BASE_URL}/sitemap.xml`),
+    fetch(`${BASE_URL}/robots.txt`),
+    fetch(`${BASE_URL}/feed.xml`),
+  ]);
+  assert.equal(sitemapRes.status, 200);
+  assert.equal(robotsRes.status, 200);
+  assert.equal(feedRes.status, 200);
+
+  console.log("  -> Security headers, RBAC (401/403), 429 rate-limit, ML Gates API, and SEO routes verified!");
+}
+
+async function runBrowserE2E() {
+  console.log("[2/4] Launching Chromium via Playwright...");
+  const browser = await chromium.launch({
+    channel: "chrome",
+    headless: true,
+    args: ["--enable-webgl", "--ignore-gpu-blocklist"],
+  });
+
+  const consoleErrors = [];
+  const pageErrors = [];
+
+  try {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+    });
+    const page = await context.newPage();
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+
+    // 1. Live 3D Landing Page
+    console.log("[3/4] Testing 3D Live Landing Page, Marketplace, Checkout, 3D Evidence, AI & Human Chat, Ops...");
+    await page.goto(BASE_URL, { waitUntil: "networkidle" });
+    await page.waitForTimeout(900);
+    await checkOverflow(page, "Landing Desktop 1440px");
+    await page.screenshot({ path: path.join(SHOT_DIR, "00-landing-hero-top.png") });
+
+    const canvasCount = await page.locator("canvas").count();
+    assert.ok(canvasCount >= 2, `Expected >=2 WebGL canvases on landing page, got ${canvasCount}`);
+
+    await page.getByRole("button", { name: "Dish Craft" }).click();
+    await page.waitForTimeout(500);
+    await page.getByRole("button", { name: "Explode Layers" }).click();
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: path.join(SHOT_DIR, "01-landing-desktop.png") });
+
+    // 2. Explore & 3D Dish Inspector -> Add to Pod (select Kurogane Ramen $22.50 so CORSO3D applies cleanly)
+    await page.goto(`${BASE_URL}/explore`, { waitUntil: "networkidle" });
+    await checkOverflow(page, "Explore Desktop 1440px");
+    await page.getByRole("searchbox", { name: /Search dishes/i }).fill("Kurogane Black Garlic");
+    await page.waitForTimeout(300);
+    await page.getByRole("button", { name: /Inspect 3D/i }).first().click();
+    await page.waitForTimeout(700);
+    await page.getByRole("button", { name: /Explode 3D Layers/i }).click();
+    await page.waitForTimeout(400);
+    await page.getByTestId("dish-xray-toggle").click();
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: path.join(SHOT_DIR, "02-explore-3d-modal.png") });
+    await page.getByTestId("dish-xray-toggle").click();
+    await page.getByRole("button", { name: /Add to Pod/i }).click();
+    await page.waitForTimeout(300);
+
+    // 3. Checkout (Sign in 1-Click Demo Customer, apply CORSO3D, place order)
+    await page.getByRole("link", { name: /Proceed to Secure Checkout/i }).click();
+    await page.waitForLoadState("networkidle");
+    await checkOverflow(page, "Checkout Desktop 1440px");
+    const demoBtn = page.getByRole("button", { name: /1-Click Demo Customer/i });
+    if (await demoBtn.isVisible()) {
+      await demoBtn.click();
+      await page.waitForTimeout(600);
+    }
+    await page.getByPlaceholder(/Promo/i).fill("CORSO3D");
+    await page.getByRole("button", { name: "Apply", exact: true }).click();
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: path.join(SHOT_DIR, "03-checkout-desktop.png") });
+    await page.getByRole("button", { name: /Place Encrypted Order/i }).click();
+    await page.waitForURL(/\/orders\/ORD-/, { timeout: 15000 });
+    await page.waitForLoadState("networkidle");
+    const newOrderUrl = page.url();
+    console.log("  -> Placed real encrypted order:", newOrderUrl);
+
+    // Advance newly placed order via Live Dispatch Twin button
+    await page.getByRole("button", { name: /Advance Next Stage/i }).click();
+    await page.waitForTimeout(700);
+    const bodyText = await page.locator("body").innerText();
+    assert.ok(bodyText.includes("CONFIRMED"), "Order should advance to CONFIRMED via live dispatch twin");
+
+    // 4. Advance new order & inspect all 4 3D Evidence Tabs on ORD-2026-9041
+    await page.goto(`${BASE_URL}/orders/ORD-2026-9041`, { waitUntil: "networkidle" });
+    await page.waitForTimeout(900);
+    await checkOverflow(page, "Order Tracker Desktop 1440px");
+    const mlBanner = page.getByTestId("order-ml-summary");
+    await mlBanner.waitFor({ state: "visible", timeout: 8000 });
+    const scrubber = page.getByTestId("telemetry-scrubber");
+    if (await scrubber.isVisible()) {
+      await scrubber.fill("0");
+      await page.waitForTimeout(300);
+    }
+    await page.getByRole("button", { name: /Verify Live/i }).click();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(SHOT_DIR, "04-tracker-route-3d.png") });
+
+    await page.getByRole("button", { name: /3D Thermal & Tilt Graph/i }).click();
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: path.join(SHOT_DIR, "05-tracker-thermal-3d.png") });
+
+    await page.getByRole("button", { name: /3D Vault & Dish/i }).click();
+    await page.waitForTimeout(800);
+
+    // Inspect delivered LiDAR PoD order ORD-2026-8994
+    await page.goto(`${BASE_URL}/orders/ORD-2026-8994`, { waitUntil: "networkidle" });
+    await page.waitForTimeout(900);
+    await page.screenshot({ path: path.join(SHOT_DIR, "06-tracker-pod-3d.png") });
+
+    // 5. Dual AI + Human Support Chat
+    await page.goto(`${BASE_URL}/support`, { waitUntil: "networkidle" });
+    await checkOverflow(page, "Support Hub Desktop 1440px");
+    await page.getByRole("button", { name: "Where is my order & temp?" }).click();
+    await page.waitForTimeout(900);
+    await page.getByRole("button", { name: /Escalate to Human/i }).first().click();
+    await page.waitForTimeout(700);
+    await page.getByPlaceholder(/Message human specialist/i).fill("Can Marco confirm the marble pillar shelf?");
+    await page.getByRole("button", { name: "Send message" }).click();
+    await page.waitForTimeout(600);
+    await page.getByRole("button", { name: /Simulate Agent Reply/i }).click();
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: path.join(SHOT_DIR, "07-support-dual-chat.png") });
+
+    // 6. Human Agent Workbench (/agent-console) + Ops 3D Observatory (/ops) + Security (/security)
+    await page.goto(`${BASE_URL}/agent-console`, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: /1-Click Sign In as Support Agent/i }).click();
+    await page.waitForTimeout(800);
+    await checkOverflow(page, "Agent Console Desktop 1440px");
+    await page.screenshot({ path: path.join(SHOT_DIR, "08-agent-console.png") });
+
+    await page.goto(`${BASE_URL}/auth`, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: /Devon Sterling/i }).click();
+    await page.waitForURL(/\/ops/, { timeout: 10000 });
+    await page.waitForLoadState("networkidle");
+    await page.waitForTimeout(900);
+    await checkOverflow(page, "Ops 3D Observatory Desktop 1440px");
+    await page.screenshot({ path: path.join(SHOT_DIR, "09-ops-3d-observatory.png") });
+
+    await page.goto(`${BASE_URL}/security`, { waitUntil: "networkidle" });
+    await checkOverflow(page, "Security Vault Desktop 1440px");
+
+    // 6b. ML Gates Observatory (/ml-gates) + Stress Simulator
+    await page.goto(`${BASE_URL}/ml-gates`, { waitUntil: "networkidle" });
+    await page.getByTestId("gate-GATE_1_DATA_LEAKAGE").waitFor({ state: "visible", timeout: 10000 });
+    await checkOverflow(page, "ML Gates Desktop 1440px");
+    await page.getByRole("button", { name: /Drop Shock \/ Tamper/i }).click();
+    await page.waitForTimeout(600);
+    const verdict = await page.getByTestId("stress-verdict").innerText();
+    assert.equal(verdict.trim(), "BLOCK", "Drop Shock preset should trigger BLOCK verdict");
+    await page.screenshot({ path: path.join(SHOT_DIR, "12-ml-gates-observatory.png") });
+
+    // 7. Mobile Narrow Width Audit (390px) across all key routes
+    console.log("[4/4] Running Mobile 390px Horizontal Overflow & Visual Check...");
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const route of ["/", "/explore", "/ml-gates", "/orders/ORD-2026-9041", "/support", "/ops", "/security"]) {
+      await page.goto(`${BASE_URL}${route}`, { waitUntil: "networkidle" });
+      await page.waitForTimeout(500);
+      await checkOverflow(page, `Mobile 390px ${route}`);
+      if (route === "/") {
+        await page.screenshot({ path: path.join(SHOT_DIR, "10-landing-mobile.png") });
+      }
+      if (route === "/orders/ORD-2026-9041") {
+        await page.screenshot({ path: path.join(SHOT_DIR, "11-tracker-mobile.png") });
+      }
+    }
+
+    assert.equal(consoleErrors.length, 0, `Console errors found: ${consoleErrors.join(" | ")}`);
+    assert.equal(pageErrors.length, 0, `Uncaught page errors found: ${pageErrors.join(" | ")}`);
+    console.log("  -> All E2E browser journeys, WebGL 3D canvases, 0px overflow gates, and zero runtime errors PASSED!");
+  } finally {
+    await browser.close();
+  }
+}
+
+await runApiSecurityChecks();
+await runBrowserE2E();
