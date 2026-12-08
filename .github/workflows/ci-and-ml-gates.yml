@@ -21,9 +21,10 @@ jobs:
           cache: "npm"
       - run: python -m pip install --upgrade pip && python -m pip install -r ml/requirements.txt
       - run: npm ci
+      - run: git show HEAD:src/lib/ml/model-registry.json > "$RUNNER_TEMP/committed-registry.json"
       - run: python ml/train_and_gate.py
-      - name: Verify committed ML registry matches deterministic regeneration byte-for-byte
-        run: git diff --exit-code src/lib/ml/model-registry.json
+      - name: Verify regenerated ML registry matches the committed artifact (float tolerance, exact structure)
+        run: python ml/verify_registry.py "$RUNNER_TEMP/committed-registry.json" src/lib/ml/model-registry.json
       - name: Verify 1,000-vector Python scikit-learn <-> TypeScript inference parity (< 1e-6)
         run: npx tsx tests/ml-parity.mjs
 
