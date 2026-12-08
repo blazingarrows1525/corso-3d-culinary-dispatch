@@ -203,3 +203,22 @@ Use one shared renderer. The purpose is a realistic, eye-catching 3D story that 
 - Before you claim done: `superpowers:verification-before-completion`
 
 **Finish (RTF·F, STAR·R, SMART):** For each step, report the files changed (with `file:line` links), the commands run and their output, and the metrics against section 6 as PASS or FAIL. Don't commit or push until I approve.
+
+---
+
+## 8. Implementation status (2026-12-09)
+
+| Item | Status | Where |
+|---|---|---|
+| Sunset Scroll world layer (Sky.js, sky-baked PMREM at 3 phases, night windows, stars) | Shipped | `src/components/three/story/StoryCanvas.tsx`, `story-phases.ts` |
+| Pour Scroll (Thermal Vault fill, convection specks, steam, sealing lid) | Shipped | `StoryCanvas.tsx`, `liquid-materials.ts` |
+| Pond Ripple inside the liquid only (8-ring buffer, pointer + tap) | Shipped | `liquid-materials.ts` |
+| Pour gauge on `/orders/[id]` bound to `progress_pct` and live chamber °C | Shipped (SVG, no extra WebGL context) | `src/components/orders/ThermalPourGauge.tsx` |
+| Liquid-glass navbar (Chromium refraction, blur elsewhere, reduced-transparency solid) | Shipped | `Navbar.tsx`, `globals.css` |
+| No three.js on initial load; mount after first scroll, only when the story owns the viewport centre | Shipped, enforced by `tests/visual-3d-gates.mjs` | `KitchenToDoorstepStory.tsx` |
+| Reduced motion / no WebGL: static sky + all four acts as text | Shipped | `KitchenToDoorstepStory.tsx` |
+| Per-act AVIF posters (spec §4.1) | Not done: the CSS sky gradient is used as the fallback instead | — |
+| Lighthouse mobile ≥ 90 on `/` with the story | Pending a CI Lighthouse run | `.github/workflows/ci-and-ml-gates.yml` |
+| Blind dish-identification check (§6.6) | Not run | — |
+
+Deviations from the spec: the doorstep moved off the camera's sunset axis so it never hides the vault, and the opening sun is 4.5° (not 25°) because higher elevations rendered as pale daylight under ACES.
