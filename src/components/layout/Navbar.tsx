@@ -15,7 +15,7 @@ import {
   User,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useCorso } from "@/components/providers/CorsoProvider";
 
 const NAV_LINKS = [
@@ -27,13 +27,39 @@ const NAV_LINKS = [
   { href: "/security", label: "Security", icon: ShieldCheck },
 ];
 
+const noopSubscribe = () => () => {};
+
+/** True only where SVG backdrop refraction renders correctly (Chromium). */
+function useLiquidGlassRefraction(): boolean {
+  return useSyncExternalStore(
+    noopSubscribe,
+    () =>
+      "userAgentData" in navigator &&
+      typeof CSS !== "undefined" &&
+      CSS.supports("backdrop-filter", "url(#corso-liquid-glass)") &&
+      !window.matchMedia("(prefers-reduced-transparency: reduce)").matches,
+    () => false
+  );
+}
+
 export function Navbar() {
   const pathname = usePathname();
   const { user, cartCount, setCartOpen, openConcierge, logout } = useCorso();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const refract = useLiquidGlassRefraction();
 
   return (
-    <header className="sticky top-0 z-40 border-b border-white/10 bg-[#08090c]/96">
+    <header
+      className={`liquid-glass-nav top-0 z-40 border-b border-white/10${refract ? " liquid-glass-refract" : ""}`}
+    >
+      {/* SVG displacement used by the liquid-glass backdrop (Chromium only). */}
+      <svg aria-hidden="true" focusable="false" width="0" height="0" className="absolute">
+        <filter id="corso-liquid-glass" x="0" y="0" width="100%" height="100%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.008 0.03" numOctaves="2" seed="7" result="noise" />
+          <feGaussianBlur in="noise" stdDeviation="2" result="soft" />
+          <feDisplacementMap in="SourceGraphic" in2="soft" scale="14" xChannelSelector="R" yChannelSelector="G" />
+        </filter>
+      </svg>
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-2.5 sm:px-6">
         <div className="flex items-center gap-2.5 min-w-0 shrink-0">
           <Link

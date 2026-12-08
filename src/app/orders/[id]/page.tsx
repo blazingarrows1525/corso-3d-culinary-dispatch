@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { ThermalPourGauge } from "@/components/orders/ThermalPourGauge";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -489,6 +490,15 @@ export default function OrderTrackerPage() {
           </div>
         </div>
       )}
+
+      {/* Pour Scroll on live data: liquid level = route progress */}
+      <ThermalPourGauge
+        progressPct={order.progressPct}
+        currentTempC={order.currentTempC}
+        targetTempC={order.targetTempC}
+        status={order.status}
+        etaMinutes={order.estimatedMinutesLeft}
+      />
 
       {/* KPI Telemetry Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
