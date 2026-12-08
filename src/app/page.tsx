@@ -9,6 +9,7 @@ import {
   LandingHeroActions,
   LandingHeroController,
 } from "@/components/landing/LandingIslands";
+import { KitchenToDoorstepStory } from "@/components/landing/KitchenToDoorstepStory";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +46,10 @@ export default async function HomePage() {
   });
 
   const { restaurants, featuredDishes, telemetrySummary } = payload;
+  const storyDish =
+    featuredDishes.find((d) => d.model3dType === "ramen") ??
+    featuredDishes.find((d) => d.targetTempC >= 50) ??
+    featuredDishes[0];
 
   return (
     <div className="flex flex-col">
@@ -115,6 +120,23 @@ export default async function HomePage() {
           />
         </div>
       </section>
+
+      {/* KITCHEN-TO-DOORSTEP SCROLL STORY: Sunset Scroll + Pour Scroll + Liquid Glass */}
+      <KitchenToDoorstepStory
+        hubColors={restaurants.map((r) => r.accentColor)}
+        kitchens={telemetrySummary.activeKitchens}
+        activeDeliveries={telemetrySummary.activeDeliveries}
+        evidenceNodes={telemetrySummary.verifiedEvidenceNodes}
+        heroDish={
+          storyDish
+            ? {
+                name: storyDish.name,
+                modelType: storyDish.model3dType,
+                targetTempC: storyDish.targetTempC,
+              }
+            : null
+        }
+      />
 
       {/* INTERACTIVE 3D DISH STUDIO */}
       {featuredDishes.length > 0 && (
@@ -223,20 +245,18 @@ export default async function HomePage() {
       </section>
 
       {/* AI CHATBOT + HUMAN CHATBOT INTERFACE BAND */}
-      <section className="mx-auto w-full max-w-7xl px-4 py-16 sm:px-6">
-        <div className="grid gap-6 lg:grid-cols-2">
-          <div className="rounded-3xl border border-[#ff6b2c]/30 bg-gradient-to-br from-[#171419] to-[#101219] p-6 sm:p-8 flex flex-col justify-between space-y-6">
-            <div className="space-y-3">
-              <div className="inline-flex items-center gap-2 rounded-full border border-[#ff6b2c]/40 bg-[#ff6b2c]/12 px-3 py-1 font-mono-tech text-[11px] text-[#ff6b2c]">
+      <section className="mx-auto w-full max-w-7xl px-4 py-12 sm:px-6">
+        <div className="grid gap-5 lg:grid-cols-2">
+          <div className="rounded-2xl border border-[#ff6b2c]/30 bg-[#141319] p-6 flex flex-col justify-between gap-4">
+            <div className="space-y-2">
+              <div className="font-mono-tech text-[11px] uppercase tracking-wider text-[#ff6b2c]">
                 CORSO AI Culinary &amp; Dispatch Concierge
               </div>
-              <h3 className="font-display text-2xl sm:text-3xl font-semibold text-[#f5f1e8]">
+              <h3 className="font-display text-2xl font-semibold text-[#f5f1e8]">
                 Context-Aware AI Assistant with Live Order &amp; Menu Tools
               </h3>
               <p className="text-sm text-[#b7b3a8] leading-relaxed">
-                Ask about live thermal readings, delivery OTPs, macro-filtered 3D
-                dishes, allergen safety, or active promo codes. Outputs interactive
-                cards that launch 3D inspection or open live tracking directly.
+                Ask about live thermal readings, delivery OTPs, macro-filtered 3D dishes, allergen safety, or promos with direct 3D inspection cards.
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
@@ -244,26 +264,23 @@ export default async function HomePage() {
               <Link
                 href="/support"
                 prefetch={false}
-                className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-5 py-3 text-xs font-medium text-[#f5f1e8] hover:bg-white/10 min-h-[44px]"
+                className="inline-flex items-center rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-medium text-[#f5f1e8] hover:bg-white/10 min-h-[44px]"
               >
-                <span>Open Full Support Hub</span>
+                Open Full Support Hub
               </Link>
             </div>
           </div>
 
-          <div className="rounded-3xl border border-[#22d3a6]/30 bg-gradient-to-br from-[#0f191a] to-[#101219] p-6 sm:p-8 flex flex-col justify-between space-y-6">
-            <div className="space-y-3">
-              <div className="inline-flex items-center gap-2 rounded-full border border-[#22d3a6]/40 bg-[#22d3a6]/12 px-3 py-1 font-mono-tech text-[11px] text-[#22d3a6]">
+          <div className="rounded-2xl border border-[#22d3a6]/30 bg-[#101719] p-6 flex flex-col justify-between gap-4">
+            <div className="space-y-2">
+              <div className="font-mono-tech text-[11px] uppercase tracking-wider text-[#22d3a6]">
                 Live Human Support &amp; Agent Console
               </div>
-              <h3 className="font-display text-2xl sm:text-3xl font-semibold text-[#f5f1e8]">
+              <h3 className="font-display text-2xl font-semibold text-[#f5f1e8]">
                 1-Click AI Escalation to Real-Time Human Specialists
               </h3>
               <p className="text-sm text-[#b7b3a8] leading-relaxed">
-                Seamless handoff preserves your AI transcript and attaches live
-                3D thermal telemetry automatically. Human specialists reply in real
-                time via SSE from the dedicated Agent Console with internal notes
-                and resolution macros.
+                Seamless handoff preserves AI transcripts with 3D thermal telemetry; specialists reply live via SSE with internal notes and macros.
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
@@ -271,10 +288,9 @@ export default async function HomePage() {
               <Link
                 href="/agent-console"
                 prefetch={false}
-                className="inline-flex items-center gap-2 rounded-xl border border-[#22d3a6]/40 bg-[#22d3a6]/10 px-5 py-3 text-xs font-medium text-[#22d3a6] hover:bg-[#22d3a6]/20 min-h-[44px]"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#22d3a6]/40 bg-[#22d3a6]/10 px-4 py-2.5 text-xs font-medium text-[#22d3a6] hover:bg-[#22d3a6]/20 min-h-[44px]"
               >
-                <span>Open Human Agent Console</span>
-                <ArrowRight className="h-4 w-4" />
+                <span>Open Human Agent Console →</span>
               </Link>
             </div>
           </div>

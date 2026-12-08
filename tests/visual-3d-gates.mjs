@@ -75,7 +75,13 @@ try {
     };
   });
 
-  await page.evaluate(() => window.scrollTo(0, 2600));
+  // Scroll to a region with no live 3D (past the Kitchen-to-Doorstep story,
+  // whose own sticky scene is meant to render while it is on screen).
+  await page.evaluate(() => {
+    const story = document.querySelector('section[aria-label^="Kitchen to doorstep"]');
+    const y = story ? story.offsetTop + story.offsetHeight + 400 : 2600;
+    window.scrollTo({ top: y, behavior: "instant" });
+  });
   await page.waitForTimeout(350);
   await page.evaluate(() => {
     window.__rafCalls = 0;
