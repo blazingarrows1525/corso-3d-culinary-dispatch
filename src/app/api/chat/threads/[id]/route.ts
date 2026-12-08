@@ -28,7 +28,7 @@ export async function GET(
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  const { thread, forbidden } = getChatThreadById(id, auth.user);
+  const { thread, forbidden } = await getChatThreadById(id, auth.user);
   if (forbidden) {
     return Response.json({ error: "Access denied" }, { status: 403 });
   }
@@ -46,7 +46,7 @@ export async function PATCH(
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  const check = getChatThreadById(id, auth.user);
+  const check = await getChatThreadById(id, auth.user);
   if (check.forbidden) {
     return Response.json({ error: "Access denied" }, { status: 403 });
   }
@@ -65,7 +65,7 @@ export async function PATCH(
     return Response.json({ error: "Invalid action" }, { status: 422 });
   }
 
-  const db = getDb();
+  const db = await getDb();
   const nowIso = new Date().toISOString();
   const isStaff = auth.user.role === "support_agent" || auth.user.role === "admin";
   const ip = getClientIp(request);
@@ -81,12 +81,11 @@ export async function PATCH(
 
     // Create a dedicated Human Support thread linked to same customer & order
     const humanThreadId = `thr-human-${crypto.randomUUID().slice(0, 8)}`;
-    db.prepare(
+    await db.run(
       `INSERT INTO chat_threads (
         id, customer_id, order_id, channel, status, priority,
         assigned_agent_id, subject, handoff_summary, created_at, updated_at
-      ) VALUES (?, ?, ?, 'human', 'queued_human', 'high', NULL, ?, ?, ?, ?)`
-    ).run(
+      ) VALUES (?, ?, ?, 'human', 'queued_human', 'high', NULL, ?, ?, ?, ?)`,
       humanThreadId,
       check.thread.customerId,
       orderId,
@@ -96,7 +95,7 @@ export async function PATCH(
       nowIso
     );
 
-    appendChatMessage({
+    await appendChatMessage({
       threadId: humanThreadId,
       senderType: "system",
       senderId: null,
@@ -114,7 +113,7 @@ export async function PATCH(
         : [],
     });
 
-    recordAuditLog({
+    await recordAuditLog({
       userId: auth.user.id,
       action: "CHAT_ESCALATED_TO_HUMAN",
       resourceType: "chat_thread",
@@ -124,8 +123,8 @@ export async function PATCH(
       detail: `Escalated AI thread ${id} -> Human queue ${humanThreadId}`,
     });
 
-    const created = getChatThreadById(humanThreadId, auth.user).thread!;
-    emitChatUpdate(humanThreadId, created);
+    const created = (await getChatThreadById(humanThreadId, auth.user)).thread!;
+    await emitChatUpdate(humanThreadId, created);
     return Response.json({ thread: created, escalatedThreadId: humanThreadId }, { status: 201 });
   }
 
@@ -133,21 +132,24 @@ export async function PATCH(
     if (check.thread.channel !== "human") {
       return Response.json({ error: "Demo human reply is only for human channel threads" }, { status: 422 });
     }
-    const agentRow = db
-      .prepare(`SELECT id, name FROM users WHERE role = 'support_agent' LIMIT 1`)
-      .get();
+    const agentRow = await db.get(
+      `SELECT id, name FROM users WHERE role = 'support_agent' LIMIT 1`
+    );
     const agentId = agentRow ? String(agentRow.id) : "usr-agent-1";
     const agentName = agentRow ? String(agentRow.name) : "Elena Rostova";
 
-    db.prepare(
-      `UPDATE chat_threads SET status = 'assigned_human', assigned_agent_id = ?, updated_at = ? WHERE id = ?`
-    ).run(agentId, nowIso, id);
+    await db.run(
+      `UPDATE chat_threads SET status = 'assigned_human', assigned_agent_id = ?, updated_at = ? WHERE id = ?`,
+      agentId,
+      nowIso,
+      id
+    );
 
     const lastCustomerMsg = [...(check.thread.messages || [])]
       .reverse()
       .find((m) => m.senderType === "customer");
 
-    appendChatMessage({
+    await appendChatMessage({
       threadId: id,
       senderType: "human_agent",
       senderId: agentId,
@@ -165,8 +167,8 @@ export async function PATCH(
         : [],
     });
 
-    const updated = getChatThreadById(id, auth.user).thread!;
-    emitChatUpdate(id, updated);
+    const updated = (await getChatThreadById(id, auth.user)).thread!;
+    await emitChatUpdate(id, updated);
     return Response.json({ thread: updated });
   }
 
@@ -179,10 +181,13 @@ export async function PATCH(
   }
 
   if (parsed.data.action === "claim") {
-    db.prepare(
-      `UPDATE chat_threads SET status = 'assigned_human', assigned_agent_id = ?, updated_at = ? WHERE id = ?`
-    ).run(auth.user.id, nowIso, id);
-    appendChatMessage({
+    await db.run(
+      `UPDATE chat_threads SET status = 'assigned_human', assigned_agent_id = ?, updated_at = ? WHERE id = ?`,
+      auth.user.id,
+      nowIso,
+      id
+    );
+    await appendChatMessage({
       threadId: id,
       senderType: "system",
       senderId: null,
@@ -190,11 +195,12 @@ export async function PATCH(
       content: `${auth.user.name} joined the conversation.`,
     });
   } else if (parsed.data.action === "resolve") {
-    db.prepare(`UPDATE chat_threads SET status = 'resolved', updated_at = ? WHERE id = ?`).run(
+    await db.run(
+      `UPDATE chat_threads SET status = 'resolved', updated_at = ? WHERE id = ?`,
       nowIso,
       id
     );
-    appendChatMessage({
+    await appendChatMessage({
       threadId: id,
       senderType: "system",
       senderId: null,
@@ -202,18 +208,21 @@ export async function PATCH(
       content: `Ticket marked resolved by ${auth.user.name}.`,
     });
   } else if (parsed.data.action === "reopen") {
-    db.prepare(
-      `UPDATE chat_threads SET status = 'assigned_human', updated_at = ? WHERE id = ?`
-    ).run(nowIso, id);
+    await db.run(
+      `UPDATE chat_threads SET status = 'assigned_human', updated_at = ? WHERE id = ?`,
+      nowIso,
+      id
+    );
   } else if (parsed.data.action === "set_priority" && parsed.data.priority) {
-    db.prepare(`UPDATE chat_threads SET priority = ?, updated_at = ? WHERE id = ?`).run(
+    await db.run(
+      `UPDATE chat_threads SET priority = ?, updated_at = ? WHERE id = ?`,
       parsed.data.priority,
       nowIso,
       id
     );
   }
 
-  const updated = getChatThreadById(id, auth.user).thread!;
-  emitChatUpdate(id, updated);
+  const updated = (await getChatThreadById(id, auth.user)).thread!;
+  await emitChatUpdate(id, updated);
   return Response.json({ thread: updated });
 }

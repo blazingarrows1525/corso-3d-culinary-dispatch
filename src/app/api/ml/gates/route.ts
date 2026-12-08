@@ -27,28 +27,26 @@ function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): nu
 
 export async function GET() {
   const report = getMlRegistryReport();
-  const db = getDb();
+  const db = await getDb();
 
-  const orderRows = db
-    .prepare(
-      `SELECT o.id, o.status, o.target_temp_c, o.current_temp_c, o.thermal_vault_fee_cents,
-              o.delivery_lat, o.delivery_lng, r.name AS restaurant_name, r.district,
-              r.kitchen_lat, r.kitchen_lng
-       FROM orders o
-       JOIN restaurants r ON r.id = o.restaurant_id
-       ORDER BY o.created_at DESC
-       LIMIT 10`
-    )
-    .all();
+  const orderRows = await db.all(
+    `SELECT o.id, o.status, o.target_temp_c, o.current_temp_c, o.thermal_vault_fee_cents,
+            o.delivery_lat, o.delivery_lng, r.name AS restaurant_name, r.district,
+            r.kitchen_lat, r.kitchen_lng
+     FROM orders o
+     JOIN restaurants r ON r.id = o.restaurant_id
+     ORDER BY o.created_at DESC
+     LIMIT 10`
+  );
 
-  const liveOrderScores = orderRows.map((row) => {
-    const orderId = String(row.id);
-    const telStats = db
-      .prepare(
+  const liveOrderScores = await Promise.all(
+    orderRows.map(async (row) => {
+      const orderId = String(row.id);
+      const telStats = await db.get(
         `SELECT MAX(tilt_deg) AS max_tilt, MAX(g_force) AS max_g, AVG(NULLIF(speed_kmh, 0)) AS avg_speed
-         FROM order_telemetry_points WHERE order_id = ?`
-      )
-      .get(orderId);
+         FROM order_telemetry_points WHERE order_id = ?`,
+        orderId
+      );
 
     const rawDist = haversineKm(
       Number(row.kitchen_lat),
@@ -84,7 +82,7 @@ export async function GET() {
       distanceKm,
       ...inference,
     };
-  });
+  }));
 
   return Response.json({
     ...report,

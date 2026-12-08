@@ -1,5 +1,5 @@
 import { requireAuth } from "@/lib/auth";
-import { subscribeChatUpdate } from "@/lib/event-bus";
+import { ensureRealtimeListener, subscribeChatUpdate } from "@/lib/event-bus";
 import { getChatThreadById } from "@/lib/queries";
 
 export async function GET(
@@ -10,7 +10,7 @@ export async function GET(
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  const initial = getChatThreadById(id, auth.user);
+  const initial = await getChatThreadById(id, auth.user);
   if (initial.forbidden) {
     return Response.json({ error: "Access denied" }, { status: 403 });
   }
@@ -18,11 +18,14 @@ export async function GET(
     return Response.json({ error: "Thread not found" }, { status: 404 });
   }
 
+  await ensureRealtimeListener().catch(() => {});
+
   const encoder = new TextEncoder();
   let cleanup: (() => void) | null = null;
 
   const stream = new ReadableStream({
     start(controller) {
+      let lastStamp = `${initial.thread!.updatedAt}:${initial.thread!.messages?.length ?? 0}`;
       const send = (event: string, data: unknown) => {
         try {
           controller.enqueue(
@@ -35,19 +38,35 @@ export async function GET(
 
       send("thread", initial.thread);
 
-      const unsubscribe = subscribeChatUpdate(id, () => {
+      const pushLatest = async () => {
         // Re-query with viewer permissions so internal agent notes never leak to customer SSE!
-        const latest = getChatThreadById(id, auth.user);
+        const latest = await getChatThreadById(id, auth.user).catch(() => ({
+          thread: null,
+          forbidden: false,
+        }));
         if (latest.thread) {
-          send("thread", latest.thread);
+          const nextStamp = `${latest.thread.updatedAt}:${latest.thread.messages?.length ?? 0}`;
+          if (nextStamp !== lastStamp) {
+            lastStamp = nextStamp;
+            send("thread", latest.thread);
+          }
         }
+      };
+
+      const unsubscribe = subscribeChatUpdate(id, () => {
+        void pushLatest();
       });
+
+      const pollFallback = setInterval(() => {
+        void pushLatest();
+      }, 2_000);
 
       const heartbeat = setInterval(() => {
         send("ping", { ts: Date.now() });
       }, 15_000);
 
       cleanup = () => {
+        clearInterval(pollFallback);
         clearInterval(heartbeat);
         unsubscribe();
       };

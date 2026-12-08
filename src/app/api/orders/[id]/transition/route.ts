@@ -58,7 +58,7 @@ export async function POST(
 
   const { id } = await context.params;
   if (parsed.data.targetStage === "DELIVERED" || parsed.data.otpInput) {
-    const otpRl = checkSharedRateLimit(`otp:${id}:${auth.user.id}`, 15, 5 * 60_000);
+    const otpRl = await checkSharedRateLimit(`otp:${id}:${auth.user.id}`, 15, 5 * 60_000);
     if (!otpRl.allowed) {
       return Response.json(
         { error: "Too many OTP verification requests. Locked temporarily." },
@@ -66,7 +66,7 @@ export async function POST(
       );
     }
   }
-  const res = advanceOrderStage({
+  const res = await advanceOrderStage({
     orderId: id,
     actor: auth.user,
     targetStage: parsed.data.targetStage,

@@ -16,12 +16,14 @@ export async function GET(request: Request) {
   ]);
   if (!auth.ok) return auth.response;
 
-  const orders = listOrdersForViewer(auth.user);
-  const restaurants = listRestaurants();
-  const threads = listChatThreadsForViewer(auth.user);
-  const auditLogs = listAuditLogsForViewer(auth.user);
+  const [orders, restaurants, threads, auditLogs] = await Promise.all([
+    listOrdersForViewer(auth.user),
+    listRestaurants(),
+    listChatThreadsForViewer(auth.user),
+    listAuditLogsForViewer(auth.user),
+  ]);
 
-  const db = getDb();
+  const db = await getDb();
   const revRow = auth.user.isSandbox
     ? {
         gross_cents: orders
@@ -29,14 +31,12 @@ export async function GET(request: Request) {
           .reduce((s, o) => s + o.totalCents, 0),
         total_orders: orders.length,
       }
-    : db
-        .prepare(
-          `SELECT
-            SUM(CASE WHEN status != 'CANCELLED' THEN total_cents ELSE 0 END) AS gross_cents,
-            COUNT(*) AS total_orders
-           FROM orders WHERE is_sandbox = 0`
-        )
-        .get();
+    : await db.get(
+        `SELECT
+          SUM(CASE WHEN status != 'CANCELLED' THEN total_cents ELSE 0 END) AS gross_cents,
+          COUNT(*) AS total_orders
+         FROM orders WHERE is_sandbox = 0`
+      );
 
   const districtStats = restaurants.map((r) => {
     const restOrders = orders.filter((o) => o.restaurantId === r.id);

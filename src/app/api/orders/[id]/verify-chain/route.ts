@@ -10,7 +10,7 @@ export async function GET(
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  const { order, forbidden } = getOrderByIdForViewer(id, auth.user);
+  const { order, forbidden } = await getOrderByIdForViewer(id, auth.user);
   if (forbidden) {
     return Response.json({ error: "Access denied" }, { status: 403 });
   }

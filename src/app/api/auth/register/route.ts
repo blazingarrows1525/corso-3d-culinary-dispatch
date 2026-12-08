@@ -25,7 +25,7 @@ const RegisterSchema = z.object({
 
 export async function POST(request: Request) {
   const ip = getClientIp(request);
-  const rl = checkSharedRateLimit(`register:${ip}`, 8, 10 * 60_000);
+  const rl = await checkSharedRateLimit(`register:${ip}`, 8, 10 * 60_000);
   if (!rl.allowed) {
     return Response.json(
       { error: "Too many registrations from this address. Please wait." },
@@ -49,8 +49,8 @@ export async function POST(request: Request) {
   }
 
   const email = parsed.data.email.trim().toLowerCase();
-  const db = getDb();
-  const existing = db.prepare(`SELECT id FROM users WHERE LOWER(email) = ?`).get(email);
+  const db = await getDb();
+  const existing = await db.get(`SELECT id FROM users WHERE LOWER(email) = ?`, email);
   if (existing) {
     return Response.json(
       { error: "An account with this email already exists." },
@@ -68,12 +68,11 @@ export async function POST(request: Request) {
   );
 
   // Security: Always assign least-privilege 'customer' role regardless of client payload
-  db.prepare(
+  await db.run(
     `INSERT INTO users (
       id, email, name, phone, role, password_hash, avatar_color,
       default_address, default_lat, default_lng, created_at
-    ) VALUES (?, ?, ?, ?, 'customer', ?, '#ff6b2c', ?, 40.7282, -74.0076, ?)`
-  ).run(
+    ) VALUES (?, ?, ?, ?, 'customer', ?, '#ff6b2c', ?, 40.7282, -74.0076, ?)`,
     userId,
     email,
     safeName,
@@ -85,29 +84,32 @@ export async function POST(request: Request) {
 
   // Create welcome AI Concierge thread for the new customer
   const welcomeThreadId = `thr-ai-${crypto.randomUUID().slice(0, 8)}`;
-  db.prepare(
+  await db.run(
     `INSERT INTO chat_threads (
       id, customer_id, order_id, channel, status, priority,
       assigned_agent_id, subject, handoff_summary, created_at, updated_at
-    ) VALUES (?, ?, NULL, 'ai', 'active', 'normal', NULL, 'CORSO AI Culinary & Dispatch Concierge', NULL, ?, ?)`
-  ).run(welcomeThreadId, userId, nowIso, nowIso);
-  db.prepare(
+    ) VALUES (?, ?, NULL, 'ai', 'active', 'normal', NULL, 'CORSO AI Culinary & Dispatch Concierge', NULL, ?, ?)`,
+    welcomeThreadId,
+    userId,
+    nowIso,
+    nowIso
+  );
+  await db.run(
     `INSERT INTO chat_messages (
       id, thread_id, sender_type, sender_id, sender_name, content,
       attachments_json, is_internal_note, created_at
-    ) VALUES (?, ?, 'ai', NULL, 'CORSO AI Concierge', ?, '[]', 0, ?)`
-  ).run(
+    ) VALUES (?, ?, 'ai', NULL, 'CORSO AI Concierge', ?, '[]', 0, ?)`,
     `msg-${crypto.randomUUID().slice(0, 8)}`,
     welcomeThreadId,
     `Welcome to CORSO, ${safeName}! Ask me for 3D dish recommendations, macro/allergen specs, active promo codes (\`CORSO3D\`), or tap **Escalate to Human** anytime.`,
     nowIso
   );
 
-  const row = db.prepare(`SELECT * FROM users WHERE id = ?`).get(userId)!;
+  const row = (await db.get(`SELECT * FROM users WHERE id = ?`, userId))!;
   const user = mapUserRow(row);
-  const { token, expiresAt } = createSessionForUser(user, request);
+  const { token, expiresAt } = await createSessionForUser(user, request);
 
-  recordAuditLog({
+  await recordAuditLog({
     userId: user.id,
     action: "AUTH_REGISTER_SUCCESS",
     resourceType: "auth",
