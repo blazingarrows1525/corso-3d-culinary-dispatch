@@ -124,6 +124,7 @@ export function MlStressSimulator({
   const [stressResult, setStressResult] = useState<MlInferenceView>(initialStress);
   const [runningStress, setRunningStress] = useState(false);
   const [showSliders, setShowSliders] = useState(false);
+  const [showSubGates, setShowSubGates] = useState(false);
 
   async function runStressTest(nextInput: StressInput) {
     setRunningStress(true);
@@ -170,42 +171,29 @@ export function MlStressSimulator({
                 setStressInput(preset.input);
                 void runStressTest(preset.input);
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/12 bg-white/5 px-3 py-2 text-xs font-medium text-[#f5f1e8] hover:bg-white/12 transition cursor-pointer min-h-[44px]"
+              className={`rounded-xl border px-3 py-2 text-xs font-medium hover:bg-white/12 transition cursor-pointer min-h-[44px] ${decisionBadge(
+                preset.badge as "PASS" | "WARN" | "BLOCK"
+              )}`}
             >
-              <span>{preset.label}</span>
-              <span
-                className={`rounded px-1.5 py-0.5 font-mono-tech text-[10px] border ${decisionBadge(
-                  preset.badge as "PASS" | "WARN" | "BLOCK"
-                )}`}
-              >
-                {preset.badge}
-              </span>
+              {preset.label} ({preset.badge})
             </button>
           ))}
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-5 space-y-4 min-w-0">
-          <div className="rounded-2xl border border-white/10 bg-[#0d1017] p-4 space-y-3">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-mono-tech uppercase tracking-wider text-[#b7b3a8]">
-                Active Stress Vector
+      <div className="grid gap-5 lg:grid-cols-12">
+        <div className="lg:col-span-5 space-y-3 min-w-0">
+          <div className="rounded-xl border border-white/10 bg-[#0d1017] p-3.5 space-y-2.5">
+            <div className="flex justify-between font-mono-tech text-xs text-[#f5f1e8]">
+              <span className="text-[#b7b3a8]">VECTOR</span>
+              <span>
+                {stressInput.district} • {stressInput.distanceKm} km • {stressInput.targetTempC}°C/{stressInput.ambientTempC}°C • {stressInput.maxTiltDeg}°/{stressInput.gForcePeak}G
               </span>
-              <span className="font-mono-tech text-[#f5f1e8]">
-                {stressInput.district} • {stressInput.distanceKm} km
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-2 text-[11px] font-mono-tech text-[#c8c4b8]">
-              <div>Target: {stressInput.targetTempC}°C</div>
-              <div>Ambient: {stressInput.ambientTempC}°C</div>
-              <div>Max Tilt: {stressInput.maxTiltDeg}°</div>
-              <div>Shock: {stressInput.gForcePeak}G</div>
             </div>
             <button
               type="button"
               onClick={() => setShowSliders((v) => !v)}
-              className="w-full rounded-xl border border-white/15 bg-white/6 px-4 py-2.5 text-xs font-medium text-[#f5f1e8] hover:bg-white/12 transition cursor-pointer min-h-[44px]"
+              className="w-full rounded-xl border border-white/15 bg-white/6 px-4 py-2 text-xs font-medium text-[#f5f1e8] hover:bg-white/12 cursor-pointer min-h-[44px]"
             >
               {showSliders
                 ? "Hide Manual Feature Sliders"
@@ -439,28 +427,42 @@ export function MlStressSimulator({
             </div>
           </div>
 
-          <div className="space-y-2">
-            {stressResult.runtimeGates.map((rg) => (
-              <div
-                key={rg.id}
-                className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5"
-              >
-                <div className="min-w-0">
-                  <div className="font-mono-tech text-[11px] text-[#f5f1e8] font-medium">
-                    {rg.name}
-                  </div>
-                  <div className="text-xs text-[#c8c4b8] break-words">{rg.detail}</div>
-                </div>
-                <span
-                  className={`self-start sm:self-center shrink-0 rounded-full border px-2 py-0.5 font-mono-tech text-[10px] font-semibold ${decisionBadge(
-                    rg.status
-                  )}`}
-                >
-                  {rg.status}
-                </span>
-              </div>
-            ))}
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => setShowSubGates((v) => !v)}
+              className="text-xs font-mono-tech text-[#3be8bc] hover:underline cursor-pointer min-h-[32px]"
+            >
+              {showSubGates
+                ? "Hide 4 Runtime Gate Details"
+                : `Inspect ${stressResult.runtimeGates.length} Runtime Sub-Gates`}
+            </button>
           </div>
+
+          {showSubGates ? (
+            <div className="space-y-2">
+              {stressResult.runtimeGates.map((rg) => (
+                <div
+                  key={rg.id}
+                  className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="font-mono-tech text-[11px] text-[#f5f1e8] font-medium">
+                      {rg.name}
+                    </div>
+                    <div className="text-xs text-[#c8c4b8] break-words">{rg.detail}</div>
+                  </div>
+                  <span
+                    className={`self-start sm:self-center shrink-0 rounded-full border px-2 py-0.5 font-mono-tech text-[10px] font-semibold ${decisionBadge(
+                      rg.status
+                    )}`}
+                  >
+                    {rg.status}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : null}
         </div>
       </div>
     </section>

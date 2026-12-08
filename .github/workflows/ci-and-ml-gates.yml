@@ -41,7 +41,12 @@ jobs:
       - run: npm run lint
       - run: npx tsc --noEmit
       - run: npx tsx --test tests/security-and-domain.test.ts
-      - run: npm run build
+      - env:
+          NODE_ENV: production
+          CORSO_DB_PATH: ./data/corso.db
+          CORSO_SESSION_SECRET: ci-ephemeral-session-secret-minimum-32-chars-ok
+          CORSO_EVIDENCE_SECRET: ci-ephemeral-evidence-secret-minimum-32-chars-ok
+        run: npm run build
 
   lighthouse:
     name: Mobile Lighthouse Web Vitals & A11y Gate
@@ -54,7 +59,17 @@ jobs:
           node-version: "24"
           cache: "npm"
       - run: npm ci
-      - run: npm run build
+      - env:
+          CORSO_DB_PATH: ./data/corso.db
+          CORSO_SESSION_SECRET: ci-ephemeral-session-secret-minimum-32-chars-ok
+          CORSO_EVIDENCE_SECRET: ci-ephemeral-evidence-secret-minimum-32-chars-ok
+        run: |
+          npm run db:seed
+          npm run build
       - uses: treosh/lighthouse-ci-action@v12
+        env:
+          CORSO_DB_PATH: ./data/corso.db
+          CORSO_SESSION_SECRET: ci-ephemeral-session-secret-minimum-32-chars-ok
+          CORSO_EVIDENCE_SECRET: ci-ephemeral-evidence-secret-minimum-32-chars-ok
         with:
           configPath: ./lighthouserc.cjs

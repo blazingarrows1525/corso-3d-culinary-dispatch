@@ -1,22 +1,15 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
-import { Fraunces, Space_Grotesk } from "next/font/google";
+import { Space_Grotesk } from "next/font/google";
 import { AppShell } from "@/components/layout/AppShell";
 import { buildMetadata, serializeJsonLd, websiteJsonLd } from "@/lib/seo";
 import "./globals.css";
-
-const fraunces = Fraunces({
-  variable: "--font-fraunces",
-  subsets: ["latin"],
-  weight: ["600"],
-  display: "optional",
-});
 
 const spaceGrotesk = Space_Grotesk({
   variable: "--font-space-grotesk",
   subsets: ["latin"],
   weight: ["400", "600"],
-  display: "optional",
+  display: "swap",
 });
 
 export const metadata: Metadata = buildMetadata();
@@ -37,7 +30,7 @@ export default async function RootLayout({
   return (
     <html
       lang="en"
-      className={`${fraunces.variable} ${spaceGrotesk.variable} h-full antialiased dark`}
+      className={`${spaceGrotesk.variable} h-full antialiased dark`}
     >
       <body className="min-h-full flex flex-col bg-[#08090c] text-[#f5f1e8]">
         <script

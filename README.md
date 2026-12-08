@@ -1,36 +1,78 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# CORSO — 3D Culinary Dispatch & Verifiable Chain-of-Custody Platform
 
-## Getting Started
+CORSO is a full-stack food delivery, live 3D inspection, and verifiable delivery platform built with Next.js 16.5 (App Router, React 19, TypeScript, Tailwind CSS v4), vanilla Three.js (`0.187`), Neon Serverless Postgres (`node:sqlite` for isolated unit tests), and a reproducible Python `scikit-learn` -> TypeScript inference pipeline.
 
-First, run the development server:
+---
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## Architecture & Decision Records
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+| Area | Decision | ADR |
+|---|---|---|
+| Storage & Migrations | Neon Serverless Postgres (`pg` + `@vercel/functions`), `001_initial.sql`, TLS-safe DNS fallback, `:memory:` SQLite unit-test driver | [ADR 001](./docs/adr/001-database-neon-postgres.md) |
+| Realtime Streaming | PostgreSQL `LISTEN/NOTIFY` cross-instance pub/sub + `2,000ms` DB polling fallback + viewer-scoped SSE | [ADR 002](./docs/adr/002-realtime-postgres-listen-notify.md) |
+| Auth, RBAC & CSP | Env-only staff credentials, isolated demo sandboxes, DB session revocation, 6-digit OTP lockout, trusted IP limiter, nonce CSP | [ADR 003](./docs/adr/003-auth-sandbox-csp-security.md) |
+| 3D Graphics & Perf | Build-time `.glb` + `.webp`/`.png` studio pipeline (`AgX` + PMREM `RoomEnvironment`), poster-first SSR, single WebGL slot eviction | [ADR 004](./docs/adr/004-3d-poster-first-gltf-pipeline.md) |
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+---
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Security Threat Model & Controls
 
-## Learn More
+- **Zero Public Staff Escalation (`G1`):** `seedPassword()` ([`src/lib/seed.ts`](./src/lib/seed.ts)) provisions `admin`, `support_agent`, and `merchant` passwords strictly from environment variables (`CORSO_ADMIN_PASSWORD`, `CORSO_AGENT_PASSWORD`, `CORSO_MERCHANT_PASSWORD`) or random CSPRNG bytes. Public `POST /api/auth/demo` only issues isolated `customer` / `courier` sandboxes (`is_sandbox = 1`) and returns `403` for privileged roles.
+- **Role Transition Matrix & 6-Digit OTP Delivery Proof (`G2`):** `advanceOrderStage()` ([`src/lib/queries.ts`](./src/lib/queries.ts)) separates merchant (`CONFIRMED -> PREPARING -> QUALITY_SEALED`), courier (`PICKED_UP -> IN_TRANSIT -> ARRIVING -> DELIVERED`), and pre-prep customer cancel rights. Marking `DELIVERED` requires a matching 6-digit zero-padded OTP (`generateOtp6()`), locking the order (`423`, `DELIVERY_OTP_LOCKED` audit row) after 5 wrong attempts. `POST /api/orders/[id]/simulate-step` rejects non-admin real customers (`403`).
+- **Anti-Spoof IP Extraction & Shared Rate Limiting (`G3`):** `getClientIp()` ([`src/lib/auth.ts`](./src/lib/auth.ts)) reads platform-trusted headers (`x-vercel-forwarded-for`, `@vercel/functions` `ipAddress`, `cf-connecting-ip`, `x-real-ip`) instead of client-supplied first `X-Forwarded-For` hops. Counters persist atomically in the `rate_limits` database table (`checkSharedRateLimit()`).
+- **Immediate Logout Revocation & Fail-Fast Secrets (`G4`, `G6`):** `getSessionContext()` validates HMAC tokens against the `sessions` table (`revoked_at IS NULL`) on every request. `validateSecretsConfigured()` ([`src/lib/security.ts`](./src/lib/security.ts), called at server startup via [`src/instrumentation.ts`](./src/instrumentation.ts)) throws if `CORSO_SESSION_SECRET` or `CORSO_EVIDENCE_SECRET` (`>= 32` chars) is absent in production.
+- **Strict Nonce CSP & Safe JSON-LD:** [`src/proxy.ts`](./src/proxy.ts) attaches a per-request cryptographic nonce (`script-src 'self' 'nonce-...' 'strict-dynamic'`, removing `'unsafe-inline'`). `serializeJsonLd()` ([`src/lib/seo.ts`](./src/lib/seo.ts)) escapes `<` as `\u003c`.
 
-To learn more about Next.js, take a look at the following resources:
+---
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Conformal ML Model Card (`corso-ml-v3.0.0-cqr`)
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- **Training Pipeline:** [`ml/train_and_gate.py`](./ml/train_and_gate.py) (`numpy==1.26.2`, `scikit-learn==1.3.2`, deterministic `seed=42`)
+- **Dataset & Splitting:** `8,000` synthetic realistic multi-regime deliveries across `16` days × `5` Manhattan districts (`Flatiron`, `SoHo`, `Tribeca`, `Chelsea`, `Greenwich`) with `GroupKFold` isolated by `(day, district)` cohort (`4,514` train / `1,503` conformal calibration / `1,983` unseen holdout cohorts). Includes heavy-tailed Student-t residual noise, weather/traffic regimes, sensor staleness, and 10-step kinematic time series (`tilt_jerk_deg_s`, `sustained_tilt_sec`, `thermal_slope_c_min`).
+- **Models Exported to TypeScript ([`src/lib/ml/engine.ts`](./src/lib/ml/engine.ts)):**
+  1. **Thermal Drift + 90% Split CQR:** Analytical Newton Cooling Prior (`newtonPriorDriftC`) + monotonic `HistGradientBoostingRegressor` (`monotonic_cst` on distance, speed, thermal vault, prep wait) + `q05`/`q95` conformalized quantile envelopes (`91.12%` empirical holdout coverage, `1.068°C` mean interval width).
+  2. **Late-SLA Risk:** Out-of-group Platt Sigmoid calibrated `RandomForestClassifier` (`0.97915` holdout ROC-AUC vs `0.5056` dummy, `0.03561` ECE, `0.05817` Brier).
+  3. **Kinematic Custody Guard:** `RobustScaler` + `IsolationForest` over shock & sustained-tilt features (`1.0` anomaly ROC-AUC, `0.0` false-positive rate).
+- **Integrity & Parity:** Canonical JSON SHA-256 (`78fcbbb28864d776ea8e9b2089058ac996bdc9995d9439f3fbc11fcb1c3a7b10`) is verified at runtime and in CI (`git diff --exit-code src/lib/ml/model-registry.json`); [`tests/ml-parity.mjs`](./tests/ml-parity.mjs) asserts Python `scikit-learn` <-> TypeScript max absolute diff `< 1e-6` across `1,000` random vectors plus explicit out-of-distribution (`Bronx`) `BLOCK` behavior.
 
-## Deploy on Vercel
+---
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## 3D Studio Pipeline & Mobile Performance Benchmarks
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Pre-built studio assets in [`public/models/`](./public/models/) and [`public/posters/`](./public/posters/) are generated via `npm run build:3d` ([`scripts/build-food-glb.mjs`](./scripts/build-food-glb.mjs)). WebGL scenes load lazily on interaction (`next/dynamic(..., { ssr: false })`), cap mobile pixel ratio at `<= 1.25`, pause on offscreen/hidden tabs (`IntersectionObserver` + `visibilitychange`), evict background WebGL contexts (`max 1` active slot), and expose keyboard orbit + `aria-describedby` summaries.
+
+Measured Mobile Lighthouse CI scores (`lighthouserc.cjs`, Chrome throttled mobile emulation, 3 runs per URL, `"error"` assertions):
+
+| Route | Perf | A11y | BP | SEO | LCP | TBT | CLS |
+|---|---|---|---|---|---|---|---|
+| `/` | 100 | 100 | 100 | 100 | 913 ms | 73 ms | 0 |
+| `/explore` | 95 | 100 | 100 | 100 | 937 ms | 180 ms | 0 |
+| `/restaurants/kurogane-ramen-lab` | 100 | 100 | 100 | 100 | 762 ms | 51 ms | 0 |
+| `/ml-gates` | 93 | 100 | 100 | 100 | 935 ms | 175 ms | 0 |
+| `/orders/ORD-2026-9041` | 100 | 100 | 100 | 100 | 761 ms | 78 ms | 0 |
+
+---
+
+## Setup & Verification Commands
+
+1. **Configure Environment:** Copy `.env.example` to `.env.local` and set `CORSO_SESSION_SECRET`, `CORSO_EVIDENCE_SECRET` (`>= 32` chars), and `DATABASE_URL` (or omit `DATABASE_URL` to use local SQLite at `CORSO_DB_PATH`).
+2. **Install & Seed:**
+   ```bash
+   npm ci
+   python -m pip install -r ml/requirements.txt
+   npm run db:seed
+   ```
+3. **Run All Verification Gates:**
+   ```bash
+   npm run ml:gate                         # Retrain & verify 7 conformal/group ML gates
+   npx tsx tests/ml-parity.mjs             # 1,000-vector Python <-> TS parity (< 1e-6)
+   npm run build:3d                        # Regenerate .glb dish assets & .webp/.png posters
+   npm run lint && npx tsc --noEmit        # ESLint & strict TypeScript check
+   npm test                                # Security, RBAC, OTP, Custody & AI unit tests
+   npm run build                           # Production Next.js 16.5 Turbopack build
+   npx -y @lhci/cli autorun                # Mobile Lighthouse CI across all 5 routes
+   node tests/e2e-verify.mjs               # Full browser E2E, RBAC, 3D modes, dual chat
+   node tests/visual-3d-gates.mjs          # Lazy 3D, single WebGL slot, 0 offscreen RAF, Geo ops
+   node tests/security-exploits-baseline.mjs # Regression verification of A.2 exploits #1-#4
+   node tests/multi-instance-verify.mjs    # Dual Next.js server logout revocation & LISTEN/NOTIFY SSE
+   ```

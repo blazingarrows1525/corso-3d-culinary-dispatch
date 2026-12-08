@@ -3,8 +3,12 @@
 import dynamic from "next/dynamic";
 import React from "react";
 import { CorsoProvider, useCorso } from "@/components/providers/CorsoProvider";
-import { ObservabilityProvider } from "@/components/providers/ObservabilityProvider";
 import { Navbar } from "./Navbar";
+
+const LazyObservabilityProvider = dynamic(
+  () => import("@/components/providers/ObservabilityProvider").then((m) => m.ObservabilityProvider),
+  { ssr: false }
+);
 
 const LazyFloatingConcierge = dynamic(
   () => import("@/components/chat/FloatingConcierge").then((m) => m.FloatingConcierge),
@@ -35,7 +39,7 @@ function ConditionalOverlays() {
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <CorsoProvider>
-      <ObservabilityProvider />
+      <LazyObservabilityProvider />
       <div className="flex min-h-screen flex-col">
         <Navbar />
         <main className="flex-1">{children}</main>
