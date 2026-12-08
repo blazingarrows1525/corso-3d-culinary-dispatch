@@ -100,12 +100,31 @@ async function runApiSecurityChecks() {
   const mlGet = await fetch(`${BASE_URL}/api/ml/gates`);
   assert.equal(mlGet.status, 200);
   const mlReport = await mlGet.json();
-  assert.equal(mlReport.gates.length, 6);
+  assert.equal(mlReport.gates.length, 7);
   assert.equal(
     mlReport.gates.every((g) => g.passed === true),
     true,
-    "All 6 ML gates must report passed=true"
+    "All 7 ML gates must report passed=true"
   );
+  assert.equal(mlReport.runtimeIntegrityOk, true, "Canonical ML SHA-256 verification must pass");
+
+  const mlOod = await fetch(`${BASE_URL}/api/ml/gates`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      targetTempC: 64,
+      distanceKm: 2.8,
+      courierSpeedKmh: 26,
+      ambientTempC: 16,
+      thermalVaultUpgrade: true,
+      prepWaitMin: 6,
+      maxTiltDeg: 1.4,
+      gForcePeak: 1.05,
+      district: "Bronx",
+    }),
+  });
+  assert.equal(mlOod.status, 200);
+  assert.equal((await mlOod.json()).inference.overallGateDecision, "BLOCK");
 
   const mlShock = await fetch(`${BASE_URL}/api/ml/gates`, {
     method: "POST",
@@ -278,12 +297,16 @@ async function runBrowserE2E() {
     await page.goto(`${BASE_URL}/security`, { waitUntil: "networkidle" });
     await checkOverflow(page, "Security Vault Desktop 1440px");
 
-    // 6b. ML Gates Observatory (/ml-gates) + Stress Simulator
+    // 6b. ML Gates Observatory (/ml-gates) SSR + Conformal + Drop Shock + OOD Stress Simulator
     await page.goto(`${BASE_URL}/ml-gates`, { waitUntil: "networkidle" });
     await page.getByTestId("gate-GATE_1_DATA_LEAKAGE").waitFor({ state: "visible", timeout: 10000 });
+    await page.getByTestId("gate-GATE_7_CONFORMAL_COVERAGE").waitFor({ state: "visible", timeout: 5000 });
     await checkOverflow(page, "ML Gates Desktop 1440px");
+    await page.getByRole("button", { name: /Out-of-Distribution Zone/i }).click();
+    await page.waitForTimeout(450);
+    assert.equal((await page.getByTestId("stress-verdict").innerText()).trim(), "BLOCK", "OOD district should trigger BLOCK verdict");
     await page.getByRole("button", { name: /Drop Shock \/ Tamper/i }).click();
-    await page.waitForTimeout(600);
+    await page.waitForTimeout(450);
     const verdict = await page.getByTestId("stress-verdict").innerText();
     assert.equal(verdict.trim(), "BLOCK", "Drop Shock preset should trigger BLOCK verdict");
     await page.screenshot({ path: path.join(SHOT_DIR, "12-ml-gates-observatory.png") });

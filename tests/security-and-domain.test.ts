@@ -352,15 +352,20 @@ test("End-to-end idempotent checkout, IDOR protection, OTP PoD, and AI+Human cha
   assert.equal(sampleHash.length, 64);
 });
 
-test("ML promotion gates, exact TypeScript inference monotonicity, anomaly detection & SEO helper", async () => {
-  assert.equal(verifyModelArtifactIntegrity(), true, "Model SHA-256 & trees must verify");
+test("ML promotion gates, exact TypeScript inference monotonicity, conformal CQR, OOD block & SEO helper", async () => {
+  assert.equal(verifyModelArtifactIntegrity(), true, "Model canonical SHA-256 & trees must verify");
 
   const report = getMlRegistryReport();
   assert.equal(report.promotionStatus, "PROMOTED_TO_PRODUCTION");
-  assert.equal(report.gates.length, 6);
+  assert.equal(report.gates.length, 7);
   for (const g of report.gates) {
     assert.equal(g.passed, true, `ML Gate ${g.id} must pass: ${g.observed}`);
   }
+  assert.ok(
+    report.metrics.thermal.conformalEmpiricalCoveragePct >= 87 &&
+      report.metrics.thermal.conformalEmpiricalCoveragePct <= 93,
+    "90% CQR empirical coverage must lie in 87-93%"
+  );
 
   const nominal = runMlInference({
     targetTempC: 64,
@@ -374,7 +379,24 @@ test("ML promotion gates, exact TypeScript inference monotonicity, anomaly detec
     district: "SoHo",
   });
   assert.equal(nominal.overallGateDecision, "PASS");
+  assert.equal(nominal.districtInDistribution, true);
   assert.equal(nominal.isCustodyAnomaly, false);
+  assert.ok(nominal.conformalLowerTempC <= nominal.predictedArrivalTempC);
+  assert.ok(nominal.predictedArrivalTempC <= nominal.conformalUpperTempC);
+
+  const oodZone = runMlInference({
+    targetTempC: 64,
+    distanceKm: 2.2,
+    courierSpeedKmh: 26,
+    ambientTempC: 18,
+    thermalVaultUpgrade: true,
+    prepWaitMin: 5,
+    maxTiltDeg: 1.1,
+    gForcePeak: 1.04,
+    district: "Bronx",
+  });
+  assert.equal(oodZone.districtInDistribution, false);
+  assert.equal(oodZone.overallGateDecision, "BLOCK");
 
   const far = runMlInference({
     targetTempC: 64,

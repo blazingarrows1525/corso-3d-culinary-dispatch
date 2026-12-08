@@ -52,39 +52,42 @@ async function ensureVisitorSandbox(sandboxId: string) {
     });
 
     await db.transaction(async (tx) => {
-      if (!hasCust) {
+      if (!hasCust || !hasCour) {
+        const userRows: string[] = [];
+        const userParams: unknown[] = [];
+        if (!hasCust) {
+          userRows.push("(?, ?, ?, ?, 'customer', ?, '#ff6b2c', ?, 40.7252, -73.9978, 1, ?, ?)");
+          userParams.push(
+            custId,
+            `demo-${sandboxId}@sandbox.corso.local`,
+            "Sandbox Visitor (Customer)",
+            "+1 (212) 555-0100",
+            custHash,
+            "420 Mercer Terrace, Demo Suite, SoHo",
+            sandboxId,
+            nowIso
+          );
+        }
+        if (!hasCour) {
+          userRows.push("(?, ?, ?, ?, 'courier', ?, '#22d3a6', ?, 40.7425, -73.9882, 1, ?, ?)");
+          userParams.push(
+            courId,
+            `courier-${sandboxId}@sandbox.corso.local`,
+            "Sandbox Dispatcher (Courier)",
+            "+1 (212) 555-0102",
+            courHash,
+            "Sandbox Mobile Hub, Manhattan",
+            sandboxId,
+            nowIso
+          );
+        }
         await tx.run(
           `INSERT INTO users (
             id, email, name, phone, role, password_hash, avatar_color,
             default_address, default_lat, default_lng, is_sandbox, sandbox_id, created_at
-          ) VALUES (?, ?, ?, ?, 'customer', ?, '#ff6b2c', ?, 40.7252, -73.9978, 1, ?, ?)
+          ) VALUES ${userRows.join(", ")}
           ON CONFLICT (id) DO NOTHING`,
-          custId,
-          `demo-${sandboxId}@sandbox.corso.local`,
-          "Sandbox Visitor (Customer)",
-          "+1 (212) 555-0100",
-          custHash,
-          "420 Mercer Terrace, Demo Suite, SoHo",
-          sandboxId,
-          nowIso
-        );
-      }
-
-      if (!hasCour) {
-        await tx.run(
-          `INSERT INTO users (
-            id, email, name, phone, role, password_hash, avatar_color,
-            default_address, default_lat, default_lng, is_sandbox, sandbox_id, created_at
-          ) VALUES (?, ?, ?, ?, 'courier', ?, '#22d3a6', ?, 40.7425, -73.9882, 1, ?, ?)
-          ON CONFLICT (id) DO NOTHING`,
-          courId,
-          `courier-${sandboxId}@sandbox.corso.local`,
-          "Sandbox Dispatcher (Courier)",
-          "+1 (212) 555-0102",
-          courHash,
-          "Sandbox Mobile Hub, Manhattan",
-          sandboxId,
-          nowIso
+          ...userParams
         );
       }
 
@@ -120,7 +123,6 @@ async function ensureVisitorSandbox(sandboxId: string) {
           `oi-sbx-${sandboxId}`,
           orderId
         );
-
         await tx.run(
           `INSERT INTO order_evidence_events (
             id, order_id, seq, stage, title, detail, actor_role, actor_name,
@@ -134,7 +136,6 @@ async function ensureVisitorSandbox(sandboxId: string) {
           evHash,
           nowIso
         );
-
         await tx.run(
           `INSERT INTO order_telemetry_points (
             id, order_id, seq, progress_pct, lat, lng, altitude_m, speed_kmh,
