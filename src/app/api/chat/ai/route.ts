@@ -1,11 +1,11 @@
 import crypto from "node:crypto";
 import { z } from "zod";
-import { requireAuth } from "@/lib/auth";
+import { checkSharedRateLimit, requireAuth } from "@/lib/auth";
 import { generateAiConciergeReply } from "@/lib/ai-concierge";
 import { getDb } from "@/lib/db";
 import { emitChatUpdate } from "@/lib/event-bus";
 import { appendChatMessage, getChatThreadById } from "@/lib/queries";
-import { checkRateLimit, sanitizeText } from "@/lib/security";
+import { sanitizeText } from "@/lib/security";
 
 const AiChatSchema = z.object({
   threadId: z.string().max(64).optional(),
@@ -17,7 +17,7 @@ export async function POST(request: Request) {
   const auth = await requireAuth(request);
   if (!auth.ok) return auth.response;
 
-  const rl = checkRateLimit(`ai-chat:${auth.user.id}`, 30, 60_000);
+  const rl = checkSharedRateLimit(`ai-chat:${auth.user.id}`, 30, 60_000);
   if (!rl.allowed) {
     return Response.json(
       { error: "AI Concierge rate limit exceeded. Please wait briefly." },

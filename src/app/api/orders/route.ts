@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { getClientIp, requireAuth } from "@/lib/auth";
+import { checkSharedRateLimit, getClientIp, requireAuth } from "@/lib/auth";
 import { createOrderFromCheckout, listOrdersForViewer } from "@/lib/queries";
-import { checkRateLimit, luhnCheck, sanitizeText } from "@/lib/security";
+import { luhnCheck, sanitizeText } from "@/lib/security";
 
 const CheckoutSchema = z.object({
   restaurantId: z.string().min(2).max(64),
@@ -42,7 +42,7 @@ export async function POST(request: Request) {
   if (!auth.ok) return auth.response;
 
   const ip = getClientIp(request);
-  const rl = checkRateLimit(`order-create:${auth.user.id}`, 12, 60_000);
+  const rl = checkSharedRateLimit(`order-create:${auth.user.id}`, 12, 60_000);
   if (!rl.allowed) {
     return Response.json(
       { error: "Order rate limit reached. Please wait a moment." },

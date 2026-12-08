@@ -51,6 +51,8 @@ function initSchema(db: DatabaseSync): void {
       default_address TEXT NOT NULL,
       default_lat REAL NOT NULL,
       default_lng REAL NOT NULL,
+      is_sandbox INTEGER NOT NULL DEFAULT 0,
+      sandbox_id TEXT,
       created_at TEXT NOT NULL
     );
 
@@ -146,6 +148,10 @@ function initSchema(db: DatabaseSync): void {
       delivery_lng REAL NOT NULL,
       delivery_otp TEXT NOT NULL,
       otp_verified INTEGER NOT NULL DEFAULT 0,
+      otp_attempts INTEGER NOT NULL DEFAULT 0,
+      otp_locked_until TEXT,
+      is_sandbox INTEGER NOT NULL DEFAULT 0,
+      sandbox_id TEXT,
       seal_code TEXT NOT NULL,
       seal_intact INTEGER NOT NULL DEFAULT 1,
       target_temp_c REAL NOT NULL,
@@ -246,6 +252,12 @@ function initSchema(db: DatabaseSync): void {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS rate_limits (
+      key TEXT PRIMARY KEY,
+      count INTEGER NOT NULL,
+      reset_at INTEGER NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_orders_customer ON orders(customer_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
     CREATE INDEX IF NOT EXISTS idx_evidence_order ON order_evidence_events(order_id, seq);
@@ -254,6 +266,23 @@ function initSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_messages_thread ON chat_messages(thread_id, created_at ASC);
     CREATE INDEX IF NOT EXISTS idx_audit_user ON audit_logs(user_id, created_at DESC);
   `);
+
+  // Idempotent forward migrations for existing local SQLite databases
+  const addColumnGuards = [
+    "ALTER TABLE users ADD COLUMN is_sandbox INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE users ADD COLUMN sandbox_id TEXT",
+    "ALTER TABLE orders ADD COLUMN otp_attempts INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE orders ADD COLUMN otp_locked_until TEXT",
+    "ALTER TABLE orders ADD COLUMN is_sandbox INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE orders ADD COLUMN sandbox_id TEXT",
+  ];
+  for (const stmt of addColumnGuards) {
+    try {
+      db.exec(stmt);
+    } catch {
+      // Column already exists
+    }
+  }
 }
 
 export function getDb(): DatabaseSync {

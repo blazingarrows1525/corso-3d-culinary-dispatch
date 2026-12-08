@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { getRestaurantBySlug, listMenuItems } from "@/lib/queries";
 import { RestaurantDetailClient } from "@/components/marketplace/RestaurantDetailClient";
-import { buildMetadata, restaurantJsonLd } from "@/lib/seo";
+import { buildMetadata, restaurantJsonLd, serializeJsonLd } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
@@ -34,12 +35,14 @@ export default async function RestaurantPage({
     notFound();
   }
   const menuItems = listMenuItems({ restaurantId: restaurant.id });
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <>
       <script
         type="application/ld+json"
+        nonce={nonce}
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify(restaurantJsonLd(restaurant)),
+          __html: serializeJsonLd(restaurantJsonLd(restaurant)),
         }}
       />
       <RestaurantDetailClient restaurant={restaurant} menuItems={menuItems} />

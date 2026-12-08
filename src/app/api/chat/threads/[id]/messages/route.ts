@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { getClientIp, requireAuth } from "@/lib/auth";
+import { checkSharedRateLimit, getClientIp, requireAuth } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { emitChatUpdate } from "@/lib/event-bus";
 import { appendChatMessage, getChatThreadById } from "@/lib/queries";
-import { checkRateLimit, sanitizeText } from "@/lib/security";
+import { sanitizeText } from "@/lib/security";
 import type { ChatAttachment } from "@/lib/types";
 
 const AttachmentSchema = z.object({
@@ -32,7 +32,7 @@ export async function POST(
   const auth = await requireAuth(request);
   if (!auth.ok) return auth.response;
 
-  const rl = checkRateLimit(`chat-msg:${auth.user.id}`, 40, 60_000);
+  const rl = checkSharedRateLimit(`chat-msg:${auth.user.id}`, 40, 60_000);
   if (!rl.allowed) {
     return Response.json(
       { error: "Message rate limit reached." },

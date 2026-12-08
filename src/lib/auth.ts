@@ -1,20 +1,31 @@
+import { ipAddress } from "@vercel/functions";
 import { cookies } from "next/headers";
 import type { NextRequest } from "next/server";
 import crypto from "node:crypto";
 import { getDb } from "./db";
-import { sha256Hex, signSessionToken, verifySessionToken } from "./security";
+import {
+  sha256Hex,
+  signSessionToken,
+  validateSecretsConfigured,
+  verifySessionToken,
+} from "./security";
 import type { PublicUser, UserRole } from "./types";
 
 export const SESSION_COOKIE_NAME = "corso_session";
+export const SANDBOX_COOKIE_NAME = "corso_sandbox_id";
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 
 export function getClientIp(request?: Request | NextRequest): string {
   if (!request) return "127.0.0.1";
-  const fwd = request.headers.get("x-forwarded-for");
-  if (fwd) {
-    return fwd.split(",")[0]?.trim() || "127.0.0.1";
+  // Platform-trusted edge header set by Vercel Edge Network (never read untrusted X-Forwarded-For directly)
+  const vercelIp = request.headers.get("x-vercel-forwarded-for");
+  if (vercelIp) {
+    return vercelIp.split(",")[0]?.trim() || "unknown";
   }
-  return request.headers.get("x-real-ip") || "127.0.0.1";
+  if (process.env.VERCEL) {
+    return ipAddress(request) || "unknown";
+  }
+  return request.headers.get("x-real-ip") || "local-loopback";
 }
 
 export function mapUserRow(row: Record<string, unknown>): PublicUser {
@@ -28,6 +39,8 @@ export function mapUserRow(row: Record<string, unknown>): PublicUser {
     defaultAddress: String(row.default_address),
     defaultLat: Number(row.default_lat),
     defaultLng: Number(row.default_lng),
+    isSandbox: Boolean(row.is_sandbox),
+    sandboxId: row.sandbox_id ? String(row.sandbox_id) : null,
     createdAt: String(row.created_at),
   };
 }
@@ -99,28 +112,10 @@ export function revokeSessionByToken(token: string): void {
   if (!payload) return;
   const db = getDb();
   const nowIso = new Date().toISOString();
-  const res = db
-    .prepare(`UPDATE sessions SET revoked_at = ? WHERE id = ?`)
-    .run(nowIso, payload.sid);
-
-  if (process.env.VERCEL && res.changes === 0) {
-    // Record revocation tombstone on this serverless instance even if created on another lambda
-    try {
-      db.prepare(
-        `INSERT OR REPLACE INTO sessions (id, user_id, token_hash, user_agent, ip_address, expires_at, revoked_at, created_at)
-         VALUES (?, ?, ?, 'revoked-sentinel', '127.0.0.1', ?, ?, ?)`
-      ).run(
-        payload.sid,
-        payload.uid,
-        sha256Hex(token),
-        new Date(payload.exp).toISOString(),
-        nowIso,
-        nowIso
-      );
-    } catch {
-      // Ignore FK violation if synthetic uid doesn't exist locally
-    }
-  }
+  db.prepare(`UPDATE sessions SET revoked_at = ? WHERE id = ?`).run(
+    nowIso,
+    payload.sid
+  );
 }
 
 export async function getSessionContext(request?: NextRequest | Request): Promise<{
@@ -150,39 +145,16 @@ export async function getSessionContext(request?: NextRequest | Request): Promis
   }
 
   if (!rawToken) return null;
+  validateSecretsConfigured();
   const verified = verifySessionToken(rawToken);
   if (!verified) return null;
 
   const db = getDb();
-  let sess = db
+  const sess = db
     .prepare(
       `SELECT id, user_id, expires_at, revoked_at, token_hash FROM sessions WHERE id = ?`
     )
     .get(verified.sid);
-
-  if (sess && sess.revoked_at !== null) return null;
-
-  if (!sess && process.env.VERCEL) {
-    // Cross-lambda stateless continuity on Vercel serverless using shared HMAC secret
-    if (verified.exp <= Date.now()) return null;
-    const ownerRow = db
-      .prepare(`SELECT id FROM users WHERE id = ?`)
-      .get(verified.uid);
-    if (!ownerRow) return null;
-    const expIso = new Date(verified.exp).toISOString();
-    const nowIso = new Date().toISOString();
-    db.prepare(
-      `INSERT OR IGNORE INTO sessions (id, user_id, token_hash, user_agent, ip_address, expires_at, revoked_at, created_at)
-       VALUES (?, ?, ?, 'vercel-lambda', '0.0.0.0', ?, NULL, ?)`
-    ).run(verified.sid, verified.uid, sha256Hex(rawToken), expIso, nowIso);
-    sess = {
-      id: verified.sid,
-      user_id: verified.uid,
-      expires_at: expIso,
-      revoked_at: null,
-      token_hash: sha256Hex(rawToken),
-    };
-  }
 
   if (!sess || sess.revoked_at !== null) return null;
   if (Date.parse(String(sess.expires_at)) <= Date.now()) return null;
@@ -207,6 +179,41 @@ export function sessionCookieOptions(expiresAt: string) {
     secure: process.env.NODE_ENV === "production",
     path: "/",
     expires: new Date(expiresAt),
+  };
+}
+
+export function checkSharedRateLimit(
+  key: string,
+  limit: number,
+  windowMs: number
+): { allowed: boolean; remaining: number; retryAfterSec: number } {
+  const db = getDb();
+  const now = Date.now();
+  const existing = db
+    .prepare(`SELECT count, reset_at FROM rate_limits WHERE key = ?`)
+    .get(key) as { count: number; reset_at: number } | undefined;
+
+  if (!existing || existing.reset_at <= now) {
+    db.prepare(
+      `INSERT OR REPLACE INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?)`
+    ).run(key, now + windowMs);
+    return { allowed: true, remaining: limit - 1, retryAfterSec: 0 };
+  }
+
+  if (existing.count >= limit) {
+    return {
+      allowed: false,
+      remaining: 0,
+      retryAfterSec: Math.max(1, Math.ceil((existing.reset_at - now) / 1000)),
+    };
+  }
+
+  const nextCount = existing.count + 1;
+  db.prepare(`UPDATE rate_limits SET count = ? WHERE key = ?`).run(nextCount, key);
+  return {
+    allowed: true,
+    remaining: Math.max(0, limit - nextCount),
+    retryAfterSec: 0,
   };
 }
 

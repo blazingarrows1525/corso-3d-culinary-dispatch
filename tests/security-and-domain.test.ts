@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   checkRateLimit,
   computeEvidenceHash,
+  generateOtp6,
   hashPassword,
   luhnCheck,
   signSessionToken,
@@ -25,7 +26,7 @@ import {
   runMlInference,
   verifyModelArtifactIntegrity,
 } from "../src/lib/ml/engine";
-import { canonicalUrl } from "../src/lib/seo";
+import { canonicalUrl, serializeJsonLd } from "../src/lib/seo";
 import type { PublicUser } from "../src/lib/types";
 
 process.env.CORSO_DB_PATH = ":memory:";
@@ -180,8 +181,23 @@ test("End-to-end idempotent checkout, IDOR protection, OTP PoD, and AI+Human cha
   assert.equal(blocked.forbidden, true);
   assert.equal(blocked.order, null);
 
-  // Progress order through all stages
+  // Customer & role boundary assertions on advanceOrderStage
+  const custAdvance = advanceOrderStage({
+    orderId: first.order.id,
+    actor: customer,
+    targetStage: "CONFIRMED",
+  });
+  assert.equal(custAdvance.statusCode, 403, "Customer cannot advance fulfillment stage");
+
+  // Progress order through kitchen then courier stages
   const merchant = getDemoUser("merchant@corso.delivery");
+  const merchForbidden = advanceOrderStage({
+    orderId: first.order.id,
+    actor: merchant,
+    targetStage: "PICKED_UP",
+  });
+  assert.equal(merchForbidden.statusCode, 403, "Merchant cannot advance courier stages");
+
   for (const stage of ["CONFIRMED", "PREPARING", "QUALITY_SEALED"] as const) {
     const step = advanceOrderStage({
       orderId: first.order.id,
@@ -190,6 +206,14 @@ test("End-to-end idempotent checkout, IDOR protection, OTP PoD, and AI+Human cha
     });
     assert.equal(step.order.status, stage);
   }
+  const courierForbidden = advanceOrderStage({
+    orderId: first.order.id,
+    actor: courier,
+    targetStage: "DELIVERED",
+    otpInput: first.order.deliveryOtp,
+  });
+  assert.equal(courierForbidden.statusCode, 422, "Cannot skip from QUALITY_SEALED to DELIVERED");
+
   for (const stage of ["PICKED_UP", "IN_TRANSIT", "ARRIVING"] as const) {
     const step = advanceOrderStage({
       orderId: first.order.id,
@@ -199,14 +223,62 @@ test("End-to-end idempotent checkout, IDOR protection, OTP PoD, and AI+Human cha
     assert.equal(step.order.status, stage);
   }
 
+  // Missing OTP must always be rejected
+  const missingOtp = advanceOrderStage({
+    orderId: first.order.id,
+    actor: courier,
+    targetStage: "DELIVERED",
+  });
+  assert.equal(missingOtp.statusCode, 422);
+
   // Wrong OTP rejected
   const wrongOtp = advanceOrderStage({
     orderId: first.order.id,
     actor: courier,
     targetStage: "DELIVERED",
-    otpInput: "0000",
+    otpInput: "000000",
   });
   assert.equal(wrongOtp.statusCode, 422);
+
+  // Separate order tests 5-attempt OTP lockout (423 Locked + audit row)
+  const lockoutOrd = createOrderFromCheckout(
+    customer,
+    {
+      restaurantId: "rest-kurogane",
+      items: [{ menuItemId: menu[0].id, quantity: 1, modifierIds: [] }],
+      deliveryAddress: "100 Crosby St, Apt 2A",
+      dropZoneType: "porch",
+      deliveryLat: 40.724,
+      deliveryLng: -73.996,
+      tipCents: 200,
+      thermalVaultUpgrade: true,
+      paymentMethod: "card_tok",
+      paymentLast4: "4242",
+      idempotencyKey: `idem-lock-${Date.now()}`,
+    },
+    "127.0.0.1"
+  ).order;
+  for (const st of ["CONFIRMED", "PREPARING", "QUALITY_SEALED"] as const) {
+    advanceOrderStage({ orderId: lockoutOrd.id, actor: merchant, targetStage: st });
+  }
+  for (const st of ["PICKED_UP", "IN_TRANSIT", "ARRIVING"] as const) {
+    advanceOrderStage({ orderId: lockoutOrd.id, actor: courier, targetStage: st });
+  }
+  let lockedStatus = 0;
+  for (let i = 0; i < 5; i += 1) {
+    const attempt = advanceOrderStage({
+      orderId: lockoutOrd.id,
+      actor: courier,
+      targetStage: "DELIVERED",
+      otpInput: `99999${i}`,
+    });
+    lockedStatus = attempt.statusCode || 0;
+  }
+  assert.equal(lockedStatus, 423, "5th failed OTP must lock order with 423");
+  const auditRow = getDb()
+    .prepare(`SELECT action FROM audit_logs WHERE resource_id = ? AND action = 'DELIVERY_OTP_LOCKED'`)
+    .get(lockoutOrd.id);
+  assert.ok(auditRow, "OTP lockout must record DELIVERY_OTP_LOCKED audit log");
 
   // Correct OTP completes PoD and maintains full SHA-256 chain
   const delivered = advanceOrderStage({
@@ -357,6 +429,8 @@ test("ML promotion gates, exact TypeScript inference monotonicity, anomaly detec
   assert.equal(shock.overallGateDecision, "BLOCK");
 
   assert.equal(canonicalUrl("/explore/").endsWith("/explore"), true);
+  assert.match(generateOtp6(), /^\d{6}$/);
+  assert.equal(serializeJsonLd({ x: "</script>" }).includes("</"), false);
 
   resetTestDatabase();
   const customer = getDemoUser("customer@corso.delivery");

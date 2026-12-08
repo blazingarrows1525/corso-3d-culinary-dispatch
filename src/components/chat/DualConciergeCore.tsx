@@ -138,18 +138,15 @@ export function DualConciergeCore({
 
   const handleQuickDemoCustomerLogin = async () => {
     setErrorMsg(null);
-    const res = await fetch("/api/auth/login", {
+    const res = await fetch("/api/auth/demo", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email: "customer@corso.delivery",
-        password: "CorsoUser!2026",
-      }),
+      body: JSON.stringify({ role: "customer" }),
     });
     if (res.ok) {
       await refreshUser();
     } else {
-      setErrorMsg("Unable to sign in demo customer.");
+      setErrorMsg("Unable to launch sandbox demo session.");
     }
   };
 

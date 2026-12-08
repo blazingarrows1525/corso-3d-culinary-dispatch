@@ -275,13 +275,10 @@ export default function OrderTrackerPage() {
   };
 
   const handleDemoCustomerLogin = async () => {
-    const res = await fetch("/api/auth/login", {
+    const res = await fetch("/api/auth/demo", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email: "customer@corso.delivery",
-        password: "CorsoUser!2026",
-      }),
+      body: JSON.stringify({ role: "customer" }),
     });
     if (res.ok) {
       await refreshUser();
@@ -704,8 +701,10 @@ export default function OrderTrackerPage() {
             </div>
           )}
 
-          {/* Live Demo Progression Bar */}
-          {order.status !== "DELIVERED" && order.status !== "CANCELLED" && (
+          {/* Live Demo Progression Bar (Admin or Sandbox Demo Orders only) */}
+          {(order.isSandbox || user?.role === "admin") &&
+            order.status !== "DELIVERED" &&
+            order.status !== "CANCELLED" && (
             <div className="rounded-2xl border border-white/10 bg-[#131722] p-4 flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-0.5">
                 <div className="font-mono-tech text-[10px] uppercase tracking-wider text-[#22d3a6]">
@@ -713,7 +712,7 @@ export default function OrderTrackerPage() {
                 </div>
                 <p className="text-xs text-[#b7b3a8]">
                   Advance stages in real time to observe 3D kitchen seal, route
-                  movement, thermal bars, and 3D LiDAR PoD capture.
+                  movement, thermal bars, and mandatory 6-digit OTP LiDAR PoD.
                 </p>
               </div>
 
@@ -721,11 +720,11 @@ export default function OrderTrackerPage() {
                 {order.status === "ARRIVING" && (
                   <input
                     type="text"
-                    maxLength={4}
+                    maxLength={6}
                     value={otpInput}
                     onChange={(e) => setOtpInput(e.target.value)}
-                    placeholder={`PIN (${order.deliveryOtp || "4 digits"})`}
-                    className="w-28 rounded-xl border border-[#f5b942]/45 bg-black/40 px-3 py-2 font-mono-tech text-xs text-[#f5f1e8] focus:outline-none"
+                    placeholder={`6-digit PIN (${order.deliveryOtp || "******"})`}
+                    className="w-36 rounded-xl border border-[#f5b942]/45 bg-black/40 px-3 py-2 font-mono-tech text-xs text-[#f5f1e8] focus:outline-none"
                   />
                 )}
                 <button

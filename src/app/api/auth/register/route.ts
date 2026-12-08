@@ -3,13 +3,14 @@ import { z } from "zod";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import {
+  checkSharedRateLimit,
   createSessionForUser,
   getClientIp,
   mapUserRow,
   recordAuditLog,
   sessionCookieOptions,
 } from "@/lib/auth";
-import { checkRateLimit, hashPassword, sanitizeText } from "@/lib/security";
+import { hashPassword, sanitizeText } from "@/lib/security";
 
 const RegisterSchema = z.object({
   email: z.string().email().max(160),
@@ -24,7 +25,7 @@ const RegisterSchema = z.object({
 
 export async function POST(request: Request) {
   const ip = getClientIp(request);
-  const rl = checkRateLimit(`register:${ip}`, 8, 10 * 60_000);
+  const rl = checkSharedRateLimit(`register:${ip}`, 8, 10 * 60_000);
   if (!rl.allowed) {
     return Response.json(
       { error: "Too many registrations from this address. Please wait." },

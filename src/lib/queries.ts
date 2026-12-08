@@ -4,7 +4,7 @@ import { emitOrderUpdate } from "./event-bus";
 import { recordAuditLog } from "./auth";
 import {
   computeEvidenceHash,
-  generateOtp4,
+  generateOtp6,
   generateSealCode,
   safeEqualString,
   verifyEvidenceChain,
@@ -291,6 +291,13 @@ function hydrateOrderRow(
     deliveryLng: Number(row.delivery_lng),
     deliveryOtp: canSeeOtp ? String(row.delivery_otp) : undefined,
     otpVerified: Boolean(row.otp_verified),
+    otpAttempts: Number(row.otp_attempts ?? 0),
+    otpLocked: Boolean(
+      Number(row.otp_attempts ?? 0) >= 5 ||
+        (row.otp_locked_until && Date.parse(String(row.otp_locked_until)) > Date.now())
+    ),
+    isSandbox: Boolean(row.is_sandbox),
+    sandboxId: row.sandbox_id ? String(row.sandbox_id) : null,
     sealCode: String(row.seal_code),
     sealIntact: Boolean(row.seal_intact),
     targetTempC: Number(row.target_temp_c),
@@ -310,9 +317,18 @@ function hydrateOrderRow(
   };
 }
 
-export function canAccessOrder(orderCustomerId: string, viewer: PublicUser): boolean {
+export function canAccessOrder(
+  orderCustomerId: string,
+  viewer: PublicUser,
+  orderSandboxId?: string | null
+): boolean {
+  if (viewer.isSandbox) {
+    return Boolean(
+      viewer.sandboxId && orderSandboxId && orderSandboxId === viewer.sandboxId
+    );
+  }
   if (viewer.role === "customer") {
-    return orderCustomerId === viewer.id;
+    return !orderSandboxId && orderCustomerId === viewer.id;
   }
   return ["courier", "merchant", "support_agent", "admin"].includes(viewer.role);
 }
@@ -334,12 +350,17 @@ export function listOrdersForViewer(viewer: PublicUser): OrderRecord[] {
     LEFT JOIN users cr ON cr.id = o.courier_id
   `;
 
-  const rows =
-    viewer.role === "customer"
+  const rows = viewer.isSandbox
+    ? db
+        .prepare(`${baseQuery} WHERE o.sandbox_id = ? ORDER BY o.created_at DESC`)
+        .all(viewer.sandboxId || "__none__")
+    : viewer.role === "customer"
       ? db
-          .prepare(`${baseQuery} WHERE o.customer_id = ? ORDER BY o.created_at DESC`)
+          .prepare(`${baseQuery} WHERE o.customer_id = ? AND o.is_sandbox = 0 ORDER BY o.created_at DESC`)
           .all(viewer.id)
-      : db.prepare(`${baseQuery} ORDER BY o.created_at DESC`).all();
+      : db
+          .prepare(`${baseQuery} WHERE o.is_sandbox = 0 ORDER BY o.created_at DESC`)
+          .all();
 
   return rows.map((r) => hydrateOrderRow(r, viewer));
 }
@@ -368,7 +389,13 @@ export function getOrderByIdForViewer(
     .get(orderId);
 
   if (!row) return { order: null, forbidden: false };
-  if (!canAccessOrder(String(row.customer_id), viewer)) {
+  if (
+    !canAccessOrder(
+      String(row.customer_id),
+      viewer,
+      row.sandbox_id ? String(row.sandbox_id) : null
+    )
+  ) {
     return { order: null, forbidden: true };
   }
   return { order: hydrateOrderRow(row, viewer), forbidden: false };
@@ -490,7 +517,7 @@ export function createOrderFromCheckout(
   const nowIso = new Date().toISOString();
   const orderNum = crypto.randomInt(1000, 9999);
   const orderId = `ORD-2026-${orderNum}${crypto.randomBytes(1).toString("hex").toUpperCase()}`;
-  const otp = generateOtp4();
+  const otp = generateOtp6();
   const sealCode = generateSealCode();
 
   db.exec("BEGIN");
@@ -501,10 +528,11 @@ export function createOrderFromCheckout(
         subtotal_cents, delivery_fee_cents, thermal_vault_fee_cents, tax_cents, tip_cents,
         discount_cents, total_cents, promo_code, payment_method, payment_last4, payment_status,
         delivery_address, delivery_instructions, drop_zone_type, delivery_lat, delivery_lng,
-        delivery_otp, otp_verified, seal_code, seal_intact, target_temp_c, current_temp_c,
+        delivery_otp, otp_verified, otp_attempts, otp_locked_until, is_sandbox, sandbox_id,
+        seal_code, seal_intact, target_temp_c, current_temp_c,
         progress_pct, estimated_minutes_left, idempotency_key, pod_summary, rating, review_comment,
         created_at, updated_at, delivered_at
-      ) VALUES (?, ?, ?, NULL, 'PLACED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 1, ?, ?, 5, ?, ?, NULL, NULL, NULL, ?, ?, NULL)`
+      ) VALUES (?, ?, ?, NULL, 'PLACED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, NULL, ?, ?, ?, 1, ?, ?, 5, ?, ?, NULL, NULL, NULL, ?, ?, NULL)`
     ).run(
       orderId,
       user.id,
@@ -526,6 +554,8 @@ export function createOrderFromCheckout(
       input.deliveryLat,
       input.deliveryLng,
       otp,
+      user.isSandbox ? 1 : 0,
+      user.sandboxId || null,
       sealCode,
       targetTempC,
       targetTempC,
@@ -735,6 +765,7 @@ export function advanceOrderStage(params: {
   courierNote?: string;
   actorLabelOverride?: string;
   ipAddress?: string;
+  isSandboxSimulation?: boolean;
 }): { order: OrderRecord; error?: string; statusCode?: number } {
   const db = getDb();
   const row = db
@@ -748,6 +779,18 @@ export function advanceOrderStage(params: {
 
   if (!row) {
     return { order: null as unknown as OrderRecord, error: "Order not found", statusCode: 404 };
+  }
+
+  // Cross-sandbox tenant guard
+  if (params.actor.isSandbox) {
+    const ordSbx = row.sandbox_id ? String(row.sandbox_id) : null;
+    if (!params.actor.sandboxId || ordSbx !== params.actor.sandboxId) {
+      return {
+        order: null as unknown as OrderRecord,
+        error: "Access denied outside sandbox scope",
+        statusCode: 403,
+      };
+    }
   }
 
   const currentStatus = String(row.status) as OrderStatus;
@@ -768,7 +811,44 @@ export function advanceOrderStage(params: {
     };
   }
 
-  // Enforce sequential or forward transition
+  // 1. Strict Role-Based Transition Matrix FIRST (AuthZ before sequence checks)
+  const merchantStages: OrderStatus[] = ["CONFIRMED", "PREPARING", "QUALITY_SEALED"];
+  const courierStages: OrderStatus[] = ["PICKED_UP", "IN_TRANSIT", "ARRIVING", "DELIVERED"];
+
+  if (!params.isSandboxSimulation) {
+    if (params.actor.role === "customer" || params.actor.role === "support_agent") {
+      recordAuditLog({
+        userId: params.actor.id,
+        action: "ORDER_TRANSITION_ROLE_DENIED",
+        resourceType: "order",
+        resourceId: params.orderId,
+        ipAddress: params.ipAddress,
+        status: "denied",
+        detail: `Role ${params.actor.role} attempted transition to ${nextStatus}`,
+      });
+      return {
+        order: null as unknown as OrderRecord,
+        error: "Customers can only cancel before PREPARING; fulfillment stages require Kitchen or Courier authorization.",
+        statusCode: 403,
+      };
+    }
+    if (params.actor.role === "merchant" && !merchantStages.includes(nextStatus)) {
+      return {
+        order: null as unknown as OrderRecord,
+        error: "Merchant kitchens can only advance CONFIRMED, PREPARING, and QUALITY_SEALED stages.",
+        statusCode: 403,
+      };
+    }
+    if (params.actor.role === "courier" && !courierStages.includes(nextStatus)) {
+      return {
+        order: null as unknown as OrderRecord,
+        error: "Couriers can only advance PICKED_UP, IN_TRANSIT, ARRIVING, and DELIVERED stages.",
+        statusCode: 403,
+      };
+    }
+  }
+
+  // 2. Enforce strictly sequential forward progression
   const orderedStages: OrderStatus[] = [
     "PLACED",
     "CONFIRMED",
@@ -779,45 +859,78 @@ export function advanceOrderStage(params: {
     "ARRIVING",
     "DELIVERED",
   ];
-  if (orderedStages.indexOf(nextStatus) <= orderedStages.indexOf(currentStatus)) {
+  const curIdx = orderedStages.indexOf(currentStatus);
+  const nextIdx = orderedStages.indexOf(nextStatus);
+  if (nextIdx !== curIdx + 1) {
     return {
       order: null as unknown as OrderRecord,
-      error: `Cannot transition backwards from ${currentStatus} to ${nextStatus}`,
+      error: `Invalid stage sequence: cannot jump from ${currentStatus} to ${nextStatus}`,
       statusCode: 422,
     };
   }
 
-  // OTP verification check on DELIVERED if otpInput supplied (or required by courier role)
+  // Mandatory 6-digit OTP verification + 5-attempt lockout on DELIVERED
   let otpVerified = Boolean(row.otp_verified);
   if (nextStatus === "DELIVERED") {
-    const storedOtp = String(row.delivery_otp);
-    if (params.otpInput) {
-      if (!safeEqualString(params.otpInput.trim(), storedOtp)) {
-        recordAuditLog({
-          userId: params.actor.id,
-          action: "DELIVERY_OTP_MISMATCH",
-          resourceType: "order",
-          resourceId: params.orderId,
-          ipAddress: params.ipAddress,
-          status: "denied",
-          detail: "Invalid 4-digit delivery OTP presented during PoD completion.",
-        });
-        return {
-          order: null as unknown as OrderRecord,
-          error: "Invalid 4-digit delivery OTP. Ask customer for their live PIN.",
-          statusCode: 422,
-        };
-      }
-      otpVerified = true;
-    } else if (params.actor.role === "courier" && String(row.drop_zone_type) === "hand_off") {
+    const lockedUntil = row.otp_locked_until ? Date.parse(String(row.otp_locked_until)) : 0;
+    const priorAttempts = Number(row.otp_attempts ?? 0);
+    if (priorAttempts >= 5 || (lockedUntil && lockedUntil > Date.now())) {
+      recordAuditLog({
+        userId: params.actor.id,
+        action: "DELIVERY_OTP_LOCKED",
+        resourceType: "order",
+        resourceId: params.orderId,
+        ipAddress: params.ipAddress,
+        status: "denied",
+        detail: "Delivery OTP locked after 5 failed attempts.",
+      });
       return {
         order: null as unknown as OrderRecord,
-        error: "Hand-off delivery requires 4-digit customer OTP verification.",
+        error: "Delivery OTP verification locked after 5 failed attempts. Contact Human Support.",
+        statusCode: 423,
+      };
+    }
+
+    const supplied = params.otpInput?.trim() || "";
+    if (!supplied) {
+      return {
+        order: null as unknown as OrderRecord,
+        error: "6-digit customer delivery OTP is mandatory to mark an order DELIVERED.",
         statusCode: 422,
       };
-    } else {
-      otpVerified = true;
     }
+
+    const storedOtp = String(row.delivery_otp);
+    if (!safeEqualString(supplied, storedOtp)) {
+      const nextAttempts = priorAttempts + 1;
+      const shouldLock = nextAttempts >= 5;
+      const lockUntilIso = shouldLock
+        ? new Date(Date.now() + 30 * 60_000).toISOString()
+        : null;
+      db.prepare(
+        `UPDATE orders SET otp_attempts = ?, otp_locked_until = COALESCE(?, otp_locked_until), updated_at = ? WHERE id = ?`
+      ).run(nextAttempts, lockUntilIso, new Date().toISOString(), params.orderId);
+
+      recordAuditLog({
+        userId: params.actor.id,
+        action: shouldLock ? "DELIVERY_OTP_LOCKED" : "DELIVERY_OTP_MISMATCH",
+        resourceType: "order",
+        resourceId: params.orderId,
+        ipAddress: params.ipAddress,
+        status: "denied",
+        detail: shouldLock
+          ? `Locked order after ${nextAttempts} failed OTP attempts.`
+          : `Invalid 6-digit delivery OTP (${nextAttempts}/5 attempts).`,
+      });
+      return {
+        order: null as unknown as OrderRecord,
+        error: shouldLock
+          ? "Delivery OTP locked after 5 failed attempts. Escalate to Human Support."
+          : `Invalid 6-digit delivery OTP (${nextAttempts}/5 failed attempts).`,
+        statusCode: shouldLock ? 423 : 422,
+      };
+    }
+    otpVerified = true;
   }
 
   const meta = STAGE_META[nextStatus as Exclude<OrderStatus, "CANCELLED">];
@@ -1086,12 +1199,15 @@ export function mapChatMessageRow(row: Record<string, unknown>): ChatMessageReco
 
 export function listChatThreadsForViewer(viewer: PublicUser): ChatThreadRecord[] {
   const db = getDb();
-  const isStaff = viewer.role === "support_agent" || viewer.role === "admin";
+  const isStaff =
+    !viewer.isSandbox &&
+    (viewer.role === "support_agent" || viewer.role === "admin");
   const sql = isStaff
     ? `SELECT t.*, c.name AS customer_name, c.email AS customer_email, a.name AS assigned_agent_name
        FROM chat_threads t
        JOIN users c ON c.id = t.customer_id
        LEFT JOIN users a ON a.id = t.assigned_agent_id
+       WHERE c.is_sandbox = 0
        ORDER BY t.updated_at DESC`
     : `SELECT t.*, c.name AS customer_name, c.email AS customer_email, a.name AS assigned_agent_name
        FROM chat_threads t
@@ -1133,7 +1249,9 @@ export function getChatThreadById(
   viewer: PublicUser
 ): { thread: ChatThreadRecord | null; forbidden: boolean } {
   const db = getDb();
-  const isStaff = viewer.role === "support_agent" || viewer.role === "admin";
+  const isStaff =
+    !viewer.isSandbox &&
+    (viewer.role === "support_agent" || viewer.role === "admin");
   const row = db
     .prepare(
       `SELECT t.*, c.name AS customer_name, c.email AS customer_email, a.name AS assigned_agent_name
