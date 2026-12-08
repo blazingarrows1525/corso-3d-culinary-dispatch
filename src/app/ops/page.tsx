@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -14,11 +15,20 @@ import {
   Truck,
 } from "lucide-react";
 import { useCorso } from "@/components/providers/CorsoProvider";
-import {
-  SpatialOpsScene3D,
-  type DistrictStatNode,
-} from "@/components/three/SpatialOpsScene3D";
+import type { DistrictStatNode } from "@/components/three/SpatialOpsScene3D";
 import type { OrderRecord, OrderStatus } from "@/lib/types";
+
+const LazySpatialOpsScene3D = dynamic(
+  () => import("@/components/three/SpatialOpsScene3D").then((m) => m.SpatialOpsScene3D),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-[340px] w-full rounded-2xl border border-white/10 bg-[#0c0e14] flex items-center justify-center font-mono-tech text-xs text-[#22d3a6]">
+        Loading Geographic 3D Observatory...
+      </div>
+    ),
+  }
+);
 
 interface OpsOverviewPayload {
   role: string;
@@ -202,7 +212,7 @@ export default function OpsPortalPage() {
           {/* KPIs */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4">
-              <div className="font-mono-tech text-[10px] uppercase text-[#7b7973]">
+              <div className="font-mono-tech text-[10px] uppercase text-[#b0aca0]">
                 Active Deliveries
               </div>
               <div className="mt-1 font-mono-tech text-2xl font-bold text-[#ff6b2c]">
@@ -210,7 +220,7 @@ export default function OpsPortalPage() {
               </div>
             </div>
             <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4">
-              <div className="font-mono-tech text-[10px] uppercase text-[#7b7973]">
+              <div className="font-mono-tech text-[10px] uppercase text-[#b0aca0]">
                 Gross Volume
               </div>
               <div className="mt-1 font-mono-tech text-2xl font-bold text-[#f5f1e8]">
@@ -218,7 +228,7 @@ export default function OpsPortalPage() {
               </div>
             </div>
             <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4">
-              <div className="font-mono-tech text-[10px] uppercase text-[#7b7973]">
+              <div className="font-mono-tech text-[10px] uppercase text-[#b0aca0]">
                 Open Human Tickets
               </div>
               <div className="mt-1 font-mono-tech text-2xl font-bold text-[#22d3a6]">
@@ -226,7 +236,7 @@ export default function OpsPortalPage() {
               </div>
             </div>
             <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4">
-              <div className="font-mono-tech text-[10px] uppercase text-[#7b7973]">
+              <div className="font-mono-tech text-[10px] uppercase text-[#b0aca0]">
                 SHA-256 Chain Integrity
               </div>
               <div className="mt-1 font-mono-tech text-2xl font-bold text-[#22d3a6]">
@@ -250,8 +260,11 @@ export default function OpsPortalPage() {
                 Drag to Orbit • {data.districtStats.length} Active Hubs
               </span>
             </div>
-            <SpatialOpsScene3D
+            <LazySpatialOpsScene3D
               districts={data.districtStats}
+              activeOrders={data.orders.filter(
+                (o) => !["DELIVERED", "CANCELLED"].includes(o.status)
+              )}
               heightClass="h-[340px]"
             />
           </div>

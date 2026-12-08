@@ -80,9 +80,9 @@ export default function OrdersHistoryPage() {
           <button
             type="button"
             onClick={handleDemoLogin}
-            className="rounded-xl bg-[#ff6b2c] px-5 py-3 text-sm font-semibold text-[#08090c] cursor-pointer"
+            className="rounded-xl bg-[#ff6b2c] px-5 py-3 text-sm font-semibold text-[#08090c] min-h-[44px] cursor-pointer"
           >
-            1-Click Demo Customer (Maya Lin)
+            1-Click Sandboxed Demo Customer
           </button>
           <Link
             href="/auth"
@@ -166,7 +166,7 @@ export default function OrdersHistoryPage() {
 
                 <div className="text-sm font-medium text-[#f5f1e8]">
                   {order.restaurantName}{" "}
-                  <span className="text-[#7b7973]">•</span>{" "}
+                  <span className="text-[#b0aca0]">•</span>{" "}
                   <span className="text-[#b7b3a8]">
                     {order.items.map((i) => `${i.quantity}× ${i.name}`).join(", ")}
                   </span>

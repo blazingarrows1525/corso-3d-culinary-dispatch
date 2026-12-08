@@ -185,13 +185,20 @@ async function runBrowserE2E() {
     await checkOverflow(page, "Landing Desktop 1440px");
     await page.screenshot({ path: path.join(SHOT_DIR, "00-landing-hero-top.png") });
 
-    const canvasCount = await page.locator("canvas").count();
-    assert.ok(canvasCount >= 2, `Expected >=2 WebGL canvases on landing page, got ${canvasCount}`);
+    const initialCanvasCount = await page.locator("canvas").count();
+    assert.equal(initialCanvasCount, 0, `Expected poster-first landing page with 0 initial WebGL canvases, got ${initialCanvasCount}`);
+    const heroPoster = page.getByAltText(/CORSO 3D studio tonkotsu specimen/i);
+    await heroPoster.waitFor({ state: "visible", timeout: 5000 });
 
     await page.getByRole("button", { name: "Dish Craft" }).click();
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(700);
+    const activeHeroCanvas = await page.locator("canvas").count();
+    assert.equal(activeHeroCanvas, 1, `Expected 1 live WebGL canvas after Hero activation, got ${activeHeroCanvas}`);
+
     await page.getByRole("button", { name: "Explode Layers" }).click();
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(700);
+    const spotlightCanvasCount = await page.locator("canvas").count();
+    assert.ok(spotlightCanvasCount <= 1, `Expected <= 1 live WebGL canvas per viewport, got ${spotlightCanvasCount}`);
     await page.screenshot({ path: path.join(SHOT_DIR, "01-landing-desktop.png") });
 
     // 2. Explore & 3D Dish Inspector -> Add to Pod (select Kurogane Ramen $22.50 so CORSO3D applies cleanly)

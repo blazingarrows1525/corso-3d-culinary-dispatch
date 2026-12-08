@@ -1,304 +1,273 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
+import { useEffect, useId, useRef, useState } from "react";
 import * as THREE from "three";
-import { buildProceduralDish } from "./dish-builders";
-import { createSafeRenderer, disposeObject3D } from "./webgl-utils";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import {
+  acquireWebGLSlot,
+  attachStudioEnvironment,
+  bindAccessibleOrbitControls,
+  createContactShadowMesh,
+  createSafeRenderer,
+  createViewportPauseController,
+  disposeObject3D,
+  disposeSafeRenderer,
+  getDishModelGlbUrl,
+} from "./webgl-utils";
 
 export type LandingHeroMode = "dispatch" | "craft" | "thermal";
 
 interface LandingHeroScene3DProps {
   mode: LandingHeroMode;
+  spinEnabled?: boolean;
 }
 
-export function LandingHeroScene3D({ mode }: LandingHeroScene3DProps) {
+interface ParsedLayer {
+  index: number;
+  baseY: number;
+  object: THREE.Object3D;
+}
+
+export function LandingHeroScene3D({
+  mode,
+  spinEnabled = false,
+}: LandingHeroScene3DProps) {
+  const uid = useId();
+  const descId = `hero-3d-desc-${uid}`;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const modeRef = useRef<LandingHeroMode>(mode);
-  const pointerRef = useRef({ x: 0, y: 0 });
+  const spinRef = useRef<boolean>(spinEnabled);
+  const requestRenderRef = useRef<(() => void) | null>(null);
+
   const [webglFallback, setWebglFallback] = useState(false);
+  const [evicted, setEvicted] = useState(false);
+  const [modelReady, setModelReady] = useState(false);
 
   useEffect(() => {
     modeRef.current = mode;
+    requestRenderRef.current?.();
   }, [mode]);
 
   useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
+    spinRef.current = spinEnabled;
+    requestRenderRef.current?.();
+  }, [spinEnabled]);
 
-    const renderer = createSafeRenderer(container, { alpha: false });
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || evicted) return;
+
+    let cancelled = false;
+    setModelReady(false);
+    setWebglFallback(false);
+
+    const slotRelease = acquireWebGLSlot("hero-stage", () => {
+      if (!cancelled) setEvicted(true);
+    });
+
+    const renderer = createSafeRenderer(container, {
+      alpha: false,
+      onContextLost: () => {
+        if (!cancelled) setWebglFallback(true);
+      },
+    });
     if (!renderer) {
+      slotRelease();
       setWebglFallback(true);
       return;
     }
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x080a10);
-    scene.fog = new THREE.FogExp2(0x080a10, 0.016);
+    scene.fog = new THREE.FogExp2(0x080a10, 0.022);
+    const disposeEnv = attachStudioEnvironment(renderer, scene, 0.85);
 
-    const camera = new THREE.PerspectiveCamera(
-      45,
-      Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight),
-      0.1,
-      140
-    );
-    camera.position.set(8.5, 7.2, 11.2);
-    camera.lookAt(-1.4, 1.6, 0);
+    const width = Math.max(1, container.clientWidth);
+    const height = Math.max(1, container.clientHeight);
+    const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 100);
+    const initialPos = new THREE.Vector3(4.1, 2.75, 4.9);
+    const initialTarget = new THREE.Vector3(-1.25, 0.15, 0);
+    camera.position.copy(initialPos);
 
-    // Rich studio + nocturnal city lighting
-    scene.add(new THREE.AmbientLight(0xdbeafe, 1.15));
-    const sun = new THREE.DirectionalLight(0xfff1dc, 2.5);
-    sun.position.set(14, 22, 12);
-    scene.add(sun);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.enablePan = false;
+    controls.enableZoom = true;
+    controls.minDistance = 2.8;
+    controls.maxDistance = 10.5;
+    controls.minPolarAngle = 0.28;
+    controls.maxPolarAngle = Math.PI * 0.46;
+    controls.target.copy(initialTarget);
+    controls.update();
 
-    const emberLight = new THREE.PointLight(0xff6b2c, 32, 34);
-    emberLight.position.set(1.5, 4.8, 2.0);
-    scene.add(emberLight);
+    const key = new THREE.DirectionalLight(0xfff4e2, 2.0);
+    key.position.set(4, 6, 4);
+    scene.add(key);
 
-    const emeraldLight = new THREE.PointLight(0x22d3a6, 22, 30);
-    emeraldLight.position.set(-5, 4.5, -3);
-    scene.add(emeraldLight);
+    const rimWarm = new THREE.PointLight(0xff6b2c, 12, 18);
+    rimWarm.position.set(-2.8, 2.0, -2.2);
+    scene.add(rimWarm);
 
-    // Architectural Grid Floor
-    const grid = new THREE.GridHelper(48, 48, 0x3b445e, 0x1a2030);
-    grid.position.y = -0.02;
+    const rimCool = new THREE.PointLight(0x22d3a6, 9, 18);
+    rimCool.position.set(2.8, 1.6, -2.4);
+    scene.add(rimCool);
+
+    // City grid & instanced midnight Manhattan blocks matching poster-first LCP frame
+    const grid = new THREE.GridHelper(32, 32, 0x3b445e, 0x161b29);
+    grid.position.y = -0.62;
     scene.add(grid);
 
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(60, 60),
-      new THREE.MeshStandardMaterial({ color: 0x090b10, roughness: 0.9, metalness: 0.1 })
+    const skyline = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshStandardMaterial({ color: 0x141b2b, roughness: 0.35, metalness: 0.65 }),
+      72
     );
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.04;
-    scene.add(ground);
-
-    // Instanced Procedural City Skyline (low foreground blocks, dramatic rear skyline so nothing blocks camera)
-    const towerCount = 130;
-    const towerGeo = new THREE.BoxGeometry(1, 1, 1);
-    const towerMat = new THREE.MeshStandardMaterial({
-      color: 0x1a2234,
-      emissive: 0x0f172a,
-      emissiveIntensity: 0.75,
-      roughness: 0.35,
-      metalness: 0.65,
-    });
-    const instancedTowers = new THREE.InstancedMesh(towerGeo, towerMat, towerCount);
     const dummy = new THREE.Object3D();
-
-    for (let i = 0; i < towerCount; i += 1) {
-      const angle = (i / towerCount) * Math.PI * 10 + (i % 3) * 0.4;
-      const dist = 4.6 + (i % 13) * 1.15;
-      const x = Math.cos(angle) * dist;
-      const z = Math.sin(angle) * dist;
-      const w = 0.7 + (i % 4) * 0.3;
-      // Keep foreground quadrant (+x, +z) low so camera sightline to hero dish & arcs is 100% clear
-      const inForeground = x > 0.5 && z > 1.5;
-      const h = inForeground
-        ? 0.35 + (i % 3) * 0.28
-        : 0.9 + ((i * 7) % 8) * 0.42;
-      dummy.position.set(x, h / 2, z);
-      dummy.scale.set(w, h, w);
+    for (let i = 0; i < 72; i += 1) {
+      const a = (i / 72) * Math.PI * 6;
+      const r = 4.6 + (i % 10) * 1.1;
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      const h = x > 0 && z > 0 ? 0.25 : 0.9 + ((i * 5) % 8) * 0.42;
+      dummy.position.set(x, -0.62 + h / 2, z);
+      dummy.scale.set(0.85, h, 0.85);
       dummy.updateMatrix();
-      instancedTowers.setMatrixAt(i, dummy.matrix);
+      skyline.setMatrixAt(i, dummy.matrix);
     }
-    instancedTowers.instanceMatrix.needsUpdate = true;
-    scene.add(instancedTowers);
+    skyline.instanceMatrix.needsUpdate = true;
+    scene.add(skyline);
 
-    // 5 Illuminated Restaurant Kitchen Hubs
-    const hubSpecs = [
-      { pos: new THREE.Vector3(-4.2, 0, -2.5), color: 0xff6b2c },
-      { pos: new THREE.Vector3(4.5, 0, -3.4), color: 0xf5b942 },
-      { pos: new THREE.Vector3(5.2, 0, 3.6), color: 0x3b82f6 },
-      { pos: new THREE.Vector3(-5.0, 0, 4.2), color: 0xef4444 },
-      { pos: new THREE.Vector3(0.4, 0, 5.8), color: 0x22d3a6 },
-    ];
+    const arc = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-4.2, -0.35, -3.2),
+      new THREE.Vector3(-0.2, 1.9, -2.4),
+      new THREE.Vector3(3.4, -0.35, -1.6),
+    ]);
+    scene.add(
+      new THREE.Mesh(
+        new THREE.TubeGeometry(arc, 48, 0.045, 8, false),
+        new THREE.MeshBasicMaterial({ color: 0x3b82f6, transparent: true, opacity: 0.85 })
+      )
+    );
 
-    const hubBeacons: THREE.Mesh[] = [];
-    hubSpecs.forEach((hub) => {
-      const base = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.45, 0.55, 0.25, 24),
-        new THREE.MeshStandardMaterial({ color: 0x1b202c, metalness: 0.7, roughness: 0.2 })
-      );
-      base.position.copy(hub.pos);
-      scene.add(base);
+    const arc2 = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-2.6, -0.4, -4.4),
+      new THREE.Vector3(1.1, 1.35, -2.8),
+      new THREE.Vector3(4.5, -0.35, -0.8),
+    ]);
+    scene.add(
+      new THREE.Mesh(
+        new THREE.TubeGeometry(arc2, 48, 0.035, 8, false),
+        new THREE.MeshBasicMaterial({ color: 0x22d3a6, transparent: true, opacity: 0.72 })
+      )
+    );
 
-      const pillar = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.06, 0.06, 3.2, 12),
-        new THREE.MeshBasicMaterial({ color: hub.color, transparent: true, opacity: 0.7 })
-      );
-      pillar.position.set(hub.pos.x, 1.6, hub.pos.z);
-      scene.add(pillar);
-      hubBeacons.push(pillar);
+    const shadowPlane = createContactShadowMesh(2.9, -0.58);
+    shadowPlane.position.set(0.35, -0.58, 0);
+    scene.add(shadowPlane);
 
-      const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(0.75, 0.025, 8, 36),
-        new THREE.MeshBasicMaterial({ color: hub.color, transparent: true, opacity: 0.85 })
-      );
-      ring.rotation.x = Math.PI / 2;
-      ring.position.set(hub.pos.x, 0.06, hub.pos.z);
-      scene.add(ring);
+    const thermalAura = new THREE.Mesh(
+      new THREE.TorusGeometry(1.52, 0.024, 10, 64),
+      new THREE.MeshBasicMaterial({ color: 0xff6b2c, transparent: true, opacity: 0.45 })
+    );
+    thermalAura.rotation.x = Math.PI / 2;
+    thermalAura.position.set(0.35, -0.48, 0);
+    scene.add(thermalAura);
+
+    const dishGroup = new THREE.Group();
+    dishGroup.position.set(0.35, 0.08, 0);
+    dishGroup.scale.setScalar(1.25);
+    dishGroup.rotation.y = -0.45;
+    scene.add(dishGroup);
+
+    const parsedLayers: ParsedLayer[] = [];
+    const loader = new GLTFLoader();
+    loader.loadAsync(getDishModelGlbUrl("ramen")).then(
+      (gltf) => {
+        if (cancelled) {
+          disposeObject3D(gltf.scene);
+          return;
+        }
+        gltf.scene.traverse((obj) => {
+          const match = obj.name.match(/^layer_(\d+)_/);
+          if (match) {
+            parsedLayers.push({
+              index: Number(match[1]),
+              baseY: obj.position.y,
+              object: obj,
+            });
+          }
+        });
+        dishGroup.add(gltf.scene);
+        setModelReady(true);
+        scheduleTick();
+      },
+      () => {
+        if (!cancelled) setWebglFallback(true);
+      }
+    );
+
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    let rafId = 0;
+    let isRunning = false;
+    let viewportActive = true;
+    let explodeT = modeRef.current === "craft" ? 1 : 0;
+    let lastTime = performance.now();
+    let dirtyFrames = 4;
+
+    const pauseCtrl = createViewportPauseController(container, (active) => {
+      viewportActive = active;
+      if (active) {
+        dirtyFrames = Math.max(dirtyFrames, 2);
+        scheduleTick();
+      } else {
+        stopTick();
+      }
     });
+    viewportActive = pauseCtrl.isActive();
 
-    // Curved 3D Bezier Dispatch Arcs & Animated Thermal Courier Pods
-    interface CourierPod {
-      mesh: THREE.Group;
-      curve: THREE.QuadraticBezierCurve3;
-      speed: number;
-      offset: number;
-      halo: THREE.Mesh;
+    function stopTick() {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      isRunning = false;
     }
 
-    const courierPods: CourierPod[] = [];
-    const routes: Array<[THREE.Vector3, THREE.Vector3, number]> = [
-      [hubSpecs[0].pos, hubSpecs[2].pos, 0xff6b2c],
-      [hubSpecs[1].pos, hubSpecs[3].pos, 0xf5b942],
-      [hubSpecs[2].pos, hubSpecs[4].pos, 0x3b82f6],
-      [hubSpecs[3].pos, hubSpecs[0].pos, 0x22d3a6],
-      [hubSpecs[4].pos, hubSpecs[1].pos, 0xff6b2c],
-      [hubSpecs[0].pos, new THREE.Vector3(2.2, 0, 1.4), 0x22d3a6],
-    ];
+    function scheduleTick() {
+      if (cancelled || !viewportActive || isRunning) return;
+      lastTime = performance.now();
+      isRunning = true;
+      rafId = requestAnimationFrame(tick);
+    }
 
-    routes.forEach(([start, end, col], idx) => {
-      const mid = start
-        .clone()
-        .add(end)
-        .multiplyScalar(0.5);
-      mid.y = 2.6 + (idx % 3) * 0.9;
-      const curve = new THREE.QuadraticBezierCurve3(
-        new THREE.Vector3(start.x, 0.45, start.z),
-        mid,
-        new THREE.Vector3(end.x, 0.45, end.z)
-      );
-      const tubeGeo = new THREE.TubeGeometry(curve, 44, 0.045, 8, false);
-      const tubeMat = new THREE.MeshBasicMaterial({
-        color: col,
-        transparent: true,
-        opacity: 0.78,
-      });
-      scene.add(new THREE.Mesh(tubeGeo, tubeMat));
-
-      const podGroup = new THREE.Group();
-      const body = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.32, 1),
-        new THREE.MeshStandardMaterial({
-          color: 0xf5f1e8,
-          emissive: col,
-          emissiveIntensity: 0.9,
-          metalness: 0.5,
-          roughness: 0.2,
-        })
-      );
-      const halo = new THREE.Mesh(
-        new THREE.TorusGeometry(0.55, 0.032, 8, 24),
-        new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.92 })
-      );
-      halo.rotation.x = Math.PI / 2;
-      podGroup.add(body, halo);
-      scene.add(podGroup);
-
-      courierPods.push({
-        mesh: podGroup,
-        curve,
-        speed: 0.12 + (idx % 3) * 0.04,
-        offset: idx * 0.17,
-        halo,
-      });
-    });
-
-    // Centerpiece Hero Plated 3D Dish + Orbital Telemetry Rings
-    const heroGroup = new THREE.Group();
-    heroGroup.position.set(1.7, 3.25, 0.6);
-    const ramen = buildProceduralDish("ramen", {
-      primaryColor: "#241914",
-      secondaryColor: "#e6b86a",
-      accentColor: "#ff6b2c",
-      garnishColor: "#4ade80",
-      steamIntensity: 1.0,
-    });
-    ramen.group.scale.setScalar(1.45);
-    heroGroup.add(ramen.group);
-
-    const orbRing1 = new THREE.Mesh(
-      new THREE.TorusGeometry(2.3, 0.022, 10, 72),
-      new THREE.MeshBasicMaterial({ color: 0xff6b2c, transparent: true, opacity: 0.65 })
-    );
-    orbRing1.rotation.x = Math.PI / 2.2;
-    const orbRing2 = new THREE.Mesh(
-      new THREE.TorusGeometry(2.7, 0.015, 10, 72),
-      new THREE.MeshBasicMaterial({ color: 0x22d3a6, transparent: true, opacity: 0.45 })
-    );
-    orbRing2.rotation.x = Math.PI / 1.8;
-    orbRing2.rotation.y = 0.4;
-    heroGroup.add(orbRing1, orbRing2);
-
-    // Orbiting mini food satellites (pizza, burger, sushi)
-    const satPizza = buildProceduralDish("pizza", { steamIntensity: 0 }).group;
-    satPizza.scale.setScalar(0.35);
-    const satBurger = buildProceduralDish("burger", { steamIntensity: 0 }).group;
-    satBurger.scale.setScalar(0.35);
-    const satSushi = buildProceduralDish("sushi", { steamIntensity: 0 }).group;
-    satSushi.scale.setScalar(0.35);
-    const satGroup = new THREE.Group();
-    satPizza.position.set(3.1, 0.1, 0);
-    satBurger.position.set(-1.55, 0.3, 2.68);
-    satSushi.position.set(-1.55, -0.2, -2.68);
-    satGroup.add(satPizza, satBurger, satSushi);
-    heroGroup.add(satGroup);
-
-    scene.add(heroGroup);
-
-    // Volumetric Fresnel + Pulse Thermal Shield Dome (Custom GLSL ShaderMaterial)
-    const shieldUniforms = {
-      uTime: { value: 0 },
-      uOpacity: { value: 0.03 },
-      uColorHot: { value: new THREE.Color(0xff6b2c) },
-      uColorCold: { value: new THREE.Color(0x22d3a6) },
+    requestRenderRef.current = () => {
+      dirtyFrames = Math.max(dirtyFrames, 14);
+      scheduleTick();
     };
-    const shieldShaderMat = new THREE.ShaderMaterial({
-      uniforms: shieldUniforms,
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      vertexShader: `
-        varying vec3 vNormal;
-        varying vec3 vWorldPos;
-        void main() {
-          vec4 wp = modelMatrix * vec4(position, 1.0);
-          vWorldPos = wp.xyz;
-          vNormal = normalize(normalMatrix * normal);
-          gl_Position = projectionMatrix * viewMatrix * wp;
-        }
-      `,
-      fragmentShader: `
-        uniform float uTime;
-        uniform float uOpacity;
-        uniform vec3 uColorHot;
-        uniform vec3 uColorCold;
-        varying vec3 vNormal;
-        varying vec3 vWorldPos;
-        void main() {
-          float rim = pow(1.0 - abs(vNormal.z), 2.4);
-          float scan = 0.55 + 0.45 * sin(vWorldPos.y * 9.0 - uTime * 3.8);
-          float grid = smoothstep(0.86, 0.99, abs(sin(vWorldPos.x * 6.0 + vWorldPos.z * 6.0)));
-          vec3 tint = mix(uColorCold, uColorHot, 0.35 + 0.35 * sin(uTime + vWorldPos.y));
-          float alpha = uOpacity * (0.28 + rim * 1.15 + grid * 0.45) * scan;
-          gl_FragColor = vec4(tint, clamp(alpha, 0.0, 0.85));
-        }
-      `,
-    });
-    const thermalShield = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(3.4, 2),
-      shieldShaderMat
-    );
-    thermalShield.position.copy(heroGroup.position);
-    scene.add(thermalShield);
 
-    const onPointerMove = (e: PointerEvent) => {
-      const rect = container.getBoundingClientRect();
-      pointerRef.current.x = ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2;
-      pointerRef.current.y = ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2;
+    const handleControlChange = () => {
+      dirtyFrames = Math.max(dirtyFrames, 6);
+      scheduleTick();
     };
-    window.addEventListener("pointermove", onPointerMove);
+    controls.addEventListener("change", handleControlChange);
+
+    const unbindKeys = bindAccessibleOrbitControls(
+      container,
+      camera,
+      controls,
+      initialPos,
+      initialTarget,
+      () => {
+        dirtyFrames = Math.max(dirtyFrames, 6);
+        scheduleTick();
+      }
+    );
 
     const ro = new ResizeObserver(() => {
       const w = Math.max(1, container.clientWidth);
@@ -306,111 +275,103 @@ export function LandingHeroScene3D({ mode }: LandingHeroScene3DProps) {
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      dirtyFrames = Math.max(dirtyFrames, 2);
+      scheduleTick();
     });
     ro.observe(container);
 
-    const reducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const motionScale = reducedMotion ? 0.15 : 1;
-
-    let lastTime = performance.now();
-    let elapsed = 0;
-    let rafId = 0;
-    const camTarget = new THREE.Vector3(-1.3, 1.8, 0);
-    const desiredCamPos = new THREE.Vector3();
-
     const tick = (now: number) => {
-      rafId = requestAnimationFrame(tick);
-      const dt = Math.min(0.05, (now - lastTime) / 1000) * motionScale;
+      rafId = 0;
+      isRunning = false;
+      if (cancelled || !viewportActive) return;
+
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
-      elapsed += dt;
 
       const curMode = modeRef.current;
-      const px = reducedMotion ? 0 : pointerRef.current.x;
-      const py = reducedMotion ? 0 : pointerRef.current.y;
-
-      if (curMode === "dispatch") {
-        desiredCamPos.set(6.8 + px * 1.4, 6.2 - py * 0.7, 9.8);
-        camTarget.lerp(new THREE.Vector3(-0.9, 2.1, 0), dt * 3);
-      } else if (curMode === "craft") {
-        desiredCamPos.set(4.6 + px * 0.9, 4.4 - py * 0.5, 5.4);
-        camTarget.lerp(new THREE.Vector3(1.1, 3.1, 0.4), dt * 4);
+      const targetExplode = curMode === "craft" ? 1 : 0;
+      const explodeDelta = Math.abs(targetExplode - explodeT);
+      if (explodeDelta > 0.002) {
+        explodeT += (targetExplode - explodeT) * Math.min(1, dt * 8);
       } else {
-        desiredCamPos.set(
-          Math.cos(elapsed * 0.22) * 7.6 + px,
-          5.8 - py * 0.7,
-          Math.sin(elapsed * 0.22) * 7.6
-        );
-        camTarget.lerp(new THREE.Vector3(0.4, 2.7, 0.2), dt * 3);
+        explodeT = targetExplode;
       }
 
-      camera.position.lerp(desiredCamPos, Math.min(1, dt * 3.2));
-      camera.lookAt(camTarget);
-
-      heroGroup.position.y = 3.25 + Math.sin(elapsed * 1.4) * 0.14;
-      ramen.group.rotation.y += dt * 0.35;
-      satGroup.rotation.y -= dt * 0.28;
-      satPizza.rotation.y += dt * 0.8;
-      satBurger.rotation.y += dt * 0.8;
-      satSushi.rotation.y += dt * 0.8;
-      orbRing1.rotation.z += dt * 0.45;
-      orbRing2.rotation.z -= dt * 0.32;
-
-      if (ramen.steam) {
-        ramen.steam.update(dt, 0.95);
+      for (const l of parsedLayers) {
+        l.object.position.y = l.baseY + explodeT * l.index * 0.36;
       }
 
-      courierPods.forEach((pod) => {
-        const t = (elapsed * pod.speed + pod.offset) % 1;
-        const pos = pod.curve.getPointAt(t);
-        const tangent = pod.curve.getTangentAt(t);
-        pod.mesh.position.copy(pos);
-        pod.mesh.lookAt(pos.clone().add(tangent));
-        pod.halo.scale.setScalar(1 + Math.sin(elapsed * 4 + pod.offset * 10) * 0.14);
-      });
+      const auraMat = thermalAura.material as THREE.MeshBasicMaterial;
+      auraMat.color.setHex(curMode === "thermal" ? 0x22d3a6 : 0xff6b2c);
+      auraMat.opacity = curMode === "thermal" ? 0.85 : 0.4;
 
-      const targetOpacity = curMode === "thermal" ? 0.55 : 0.08;
-      shieldUniforms.uOpacity.value +=
-        (targetOpacity - shieldUniforms.uOpacity.value) * Math.min(1, dt * 4);
-      shieldUniforms.uTime.value = elapsed;
-      thermalShield.rotation.y += dt * 0.2;
-      thermalShield.position.y = heroGroup.position.y;
+      const shouldSpin = spinRef.current && !prefersReducedMotion;
+      if (shouldSpin) {
+        dishGroup.rotation.y += dt * 0.32;
+      }
 
-      hubBeacons.forEach((b, idx) => {
-        const m = b.material as THREE.MeshBasicMaterial;
-        m.opacity = 0.45 + Math.sin(elapsed * 2.5 + idx) * 0.25;
-      });
-
+      const controlsChanged = controls.update();
       renderer.render(scene, camera);
+
+      if (dirtyFrames > 0) dirtyFrames -= 1;
+
+      const needsAnotherFrame =
+        shouldSpin || explodeDelta > 0.002 || controlsChanged || dirtyFrames > 0;
+      if (needsAnotherFrame) {
+        scheduleTick();
+      }
     };
 
-    rafId = requestAnimationFrame(tick);
+    scheduleTick();
 
     return () => {
-      cancelAnimationFrame(rafId);
-      window.removeEventListener("pointermove", onPointerMove);
+      cancelled = true;
+      stopTick();
+      requestRenderRef.current = null;
+      controls.removeEventListener("change", handleControlChange);
+      unbindKeys();
+      pauseCtrl.dispose();
       ro.disconnect();
+      controls.dispose();
+      disposeEnv();
       disposeObject3D(scene);
-      renderer.dispose();
+      disposeSafeRenderer(renderer);
+      slotRelease();
     };
-  }, []);
-
-  if (webglFallback) {
-    return (
-      <div className="absolute inset-0 bg-telemetry-grid bg-[#08090c] flex items-center justify-center">
-        <div className="text-xs font-mono-tech uppercase tracking-[0.25em] text-[#ff6b2c]/70">
-          Spatial Dispatch Grid Active
-        </div>
-      </div>
-    );
-  }
+  }, [evicted]);
 
   return (
-    <div
-      ref={containerRef}
-      className="absolute inset-0 w-full h-full pointer-events-none"
-      aria-hidden="true"
-    />
+    <div className="absolute inset-0 overflow-hidden bg-[#080a10]">
+      <p id={descId} className="sr-only">
+        {`Interactive 3D hero showcase featuring the Kurogane Black-Garlic Tonkotsu dish over an illuminated Manhattan grid and dual courier telemetry arcs. Active mode: ${mode}. Use arrow keys to orbit, plus and minus to zoom, 0 to reset view.`}
+      </p>
+
+      {/* Poster backup while GLTF loads, if WebGL fails, or if evicted by spotlight/modal */}
+      <div
+        className={`absolute inset-0 transition-opacity duration-300 ${
+          modelReady && !webglFallback && !evicted ? "opacity-0 pointer-events-none" : "opacity-100"
+        }`}
+      >
+        <Image
+          src="/posters/hero-stage.webp"
+          alt="CORSO 3D studio tonkotsu specimen above illuminated Manhattan dispatch routes"
+          fill
+          sizes="100vw"
+          className="object-cover object-right"
+          priority
+        />
+      </div>
+
+      {!webglFallback && !evicted && (
+        <div
+          ref={containerRef}
+          tabIndex={0}
+          role="region"
+          aria-label="CORSO Interactive 3D Hero Stage"
+          aria-describedby={descId}
+          className="absolute inset-0 cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-[#22d3a6]"
+        />
+      )}
+    </div>
   );
 }

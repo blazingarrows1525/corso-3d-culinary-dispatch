@@ -6,6 +6,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import type {
@@ -51,7 +52,7 @@ export function CorsoProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<PublicUser | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [cart, setCart] = useState<CartItem[]>([]);
-  const [cartHydrated, setCartHydrated] = useState(false);
+  const cartHydratedRef = useRef(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [inspectedDish, setInspectedDish] = useState<MenuItem | null>(null);
   const [conciergeOpen, setConciergeOpen] = useState(false);
@@ -75,51 +76,47 @@ export function CorsoProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    fetch("/api/auth/me", { cache: "no-store" })
-      .then((res) => res.json())
-      .then((data: { user: PublicUser | null }) => {
-        if (active) setUser(data.user ?? null);
-      })
-      .catch(() => {
-        if (active) setUser(null);
-      })
-      .finally(() => {
-        if (active) setAuthLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    Promise.resolve().then(() => {
-      if (!active) return;
+    const loadAuthAndCart = () => {
       try {
         const raw = localStorage.getItem(CART_STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw) as CartItem[];
-          if (Array.isArray(parsed)) setCart(parsed);
+          if (active && Array.isArray(parsed) && parsed.length > 0) {
+            setCart(parsed);
+          }
         }
       } catch {
         // ignore storage errors
       } finally {
-        setCartHydrated(true);
+        cartHydratedRef.current = true;
       }
-    });
+
+      fetch("/api/auth/me", { cache: "no-store" })
+        .then((res) => res.json())
+        .then((data: { user: PublicUser | null }) => {
+          if (active && data.user) setUser(data.user);
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (active) setAuthLoading(false);
+        });
+    };
+
+    const timer = window.setTimeout(loadAuthAndCart, 50);
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
   }, []);
 
   useEffect(() => {
-    if (!cartHydrated) return;
+    if (!cartHydratedRef.current) return;
     try {
       localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
     } catch {
       // ignore
     }
-  }, [cart, cartHydrated]);
+  }, [cart]);
 
   const logout = useCallback(async () => {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -228,31 +225,52 @@ export function CorsoProvider({ children }: { children: React.ReactNode }) {
 
   const cartRestaurantId = cart[0]?.menuItem.restaurantId ?? null;
 
+  const contextValue = useMemo(
+    () => ({
+      user,
+      authLoading,
+      refreshUser,
+      logout,
+      cart,
+      cartCount,
+      cartSubtotalCents,
+      cartRestaurantId,
+      cartOpen,
+      setCartOpen,
+      addToCart,
+      updateCartQuantity,
+      removeFromCart,
+      clearCart,
+      inspectedDish,
+      setInspectedDish,
+      conciergeOpen,
+      setConciergeOpen,
+      conciergeInitialChannel,
+      openConcierge,
+    }),
+    [
+      user,
+      authLoading,
+      refreshUser,
+      logout,
+      cart,
+      cartCount,
+      cartSubtotalCents,
+      cartRestaurantId,
+      cartOpen,
+      addToCart,
+      updateCartQuantity,
+      removeFromCart,
+      clearCart,
+      inspectedDish,
+      conciergeOpen,
+      conciergeInitialChannel,
+      openConcierge,
+    ]
+  );
+
   return (
-    <CorsoContext.Provider
-      value={{
-        user,
-        authLoading,
-        refreshUser,
-        logout,
-        cart,
-        cartCount,
-        cartSubtotalCents,
-        cartRestaurantId,
-        cartOpen,
-        setCartOpen,
-        addToCart,
-        updateCartQuantity,
-        removeFromCart,
-        clearCart,
-        inspectedDish,
-        setInspectedDish,
-        conciergeOpen,
-        setConciergeOpen,
-        conciergeInitialChannel,
-        openConcierge,
-      }}
-    >
+    <CorsoContext.Provider value={contextValue}>
       {children}
     </CorsoContext.Provider>
   );

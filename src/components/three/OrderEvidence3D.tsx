@@ -1,11 +1,23 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { OrderRecord } from "@/lib/types";
-import { buildProceduralDish } from "./dish-builders";
-import { createSafeRenderer, disposeObject3D } from "./webgl-utils";
+import {
+  acquireWebGLSlot,
+  attachStudioEnvironment,
+  bindAccessibleOrbitControls,
+  createContactShadowMesh,
+  createSafeRenderer,
+  createViewportPauseController,
+  disposeObject3D,
+  disposeSafeRenderer,
+  getDishModelGlbUrl,
+  getDishPosterUrl,
+} from "./webgl-utils";
 
 export type Evidence3DViewMode =
   | "route"
@@ -30,25 +42,57 @@ export function OrderEvidence3D({
   scrubProgressPct = null,
   heightClass = "h-[430px]",
 }: OrderEvidence3DProps) {
+  const uid = useId();
+  const descId = `order-evidence-desc-${uid}`;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const presetRef = useRef<RouteCameraPreset>(cameraPreset);
   const scrubRef = useRef<number | null>(scrubProgressPct);
+  const requestRenderRef = useRef<(() => void) | null>(null);
+
   const [webglFailed, setWebglFailed] = useState(false);
+  const [evicted, setEvicted] = useState(false);
+  const [mountRevision, setMountRevision] = useState(0);
+
+  const primaryModel = order.items[0]?.model3dType || "ramen";
+  const posterUrl = getDishPosterUrl(primaryModel);
+
+  const sceneSummary = useMemo(() => {
+    const pts = order.telemetryPoints?.length || 0;
+    return `Order ${order.id} 3D evidence in ${viewMode.replace("_", " ")} view. Status: ${order.status}, current temp ${order.currentTempC}°C versus target ${order.targetTempC}°C, transit progress ${scrubProgressPct ?? order.progressPct}%, ${pts} telemetry samples.`;
+  }, [order, viewMode, scrubProgressPct]);
 
   useEffect(() => {
     presetRef.current = cameraPreset;
+    requestRenderRef.current?.();
   }, [cameraPreset]);
 
   useEffect(() => {
     scrubRef.current = scrubProgressPct;
+    requestRenderRef.current?.();
   }, [scrubProgressPct]);
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
+    if (!container || evicted) return;
 
-    const renderer = createSafeRenderer(container, { alpha: false });
+    let cancelled = false;
+    setWebglFailed(false);
+
+    const slotRelease = acquireWebGLSlot(`order-evidence-${uid}`, () => {
+      if (!cancelled) setEvicted(true);
+    });
+
+    const renderer = createSafeRenderer(container, {
+      alpha: false,
+      onContextLost: () => {
+        if (!cancelled) setWebglFailed(true);
+      },
+      onContextRestored: () => {
+        if (!cancelled) setMountRevision((v) => v + 1);
+      },
+    });
     if (!renderer) {
+      slotRelease();
       setWebglFailed(true);
       return;
     }
@@ -56,23 +100,19 @@ export function OrderEvidence3D({
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x090b10);
     scene.fog = new THREE.FogExp2(0x090b10, 0.025);
+    const disposeEnv = attachStudioEnvironment(renderer, scene, 0.85);
 
-    const camera = new THREE.PerspectiveCamera(
-      46,
-      Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight),
-      0.1,
-      120
-    );
+    const width = Math.max(1, container.clientWidth);
+    const height = Math.max(1, container.clientHeight);
+    const camera = new THREE.PerspectiveCamera(46, width / height, 0.1, 120);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.07;
     controls.maxPolarAngle = Math.PI / 2 - 0.04;
 
-    scene.add(new THREE.AmbientLight(0xdbeafe, 0.55));
     const dirLight = new THREE.DirectionalLight(0xfff5e8, 1.9);
     dirLight.position.set(10, 16, 10);
-    dirLight.castShadow = true;
     scene.add(dirLight);
 
     const accentWarm = new THREE.PointLight(0xff6b2c, 6, 22);
@@ -92,19 +132,17 @@ export function OrderEvidence3D({
     );
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.02;
-    ground.receiveShadow = true;
     scene.add(ground);
 
+    const initialPos = new THREE.Vector3(0, 9.5, 13.5);
+    const initialTarget = new THREE.Vector3(0, 0.8, 0);
     let updateScene: (dt: number, elapsed: number) => void = () => {};
+    let hasContinuousAnim = true;
 
-    // =========================================================
-    // MODE 1: 3D LIVE URBAN ROUTE & COURIER TELEMETRY TWIN
-    // =========================================================
     if (viewMode === "route") {
-      camera.position.set(0, 9.5, 13.5);
-      controls.target.set(0, 0.8, 0);
+      initialPos.set(0, 9.5, 13.5);
+      initialTarget.set(0, 0.8, 0);
 
-      // Architectural district buildings around route
       const bGeo = new THREE.BoxGeometry(1, 1, 1);
       const bMat = new THREE.MeshStandardMaterial({
         color: 0x141824,
@@ -116,7 +154,6 @@ export function OrderEvidence3D({
       for (let i = 0; i < 72; i += 1) {
         const x = ((i % 9) - 4) * 3.1 + (i % 2) * 0.4;
         const z = (Math.floor(i / 9) - 4) * 3.1;
-        // Keep central route corridor clear
         const nearCorridor = Math.abs(z - x * 0.12) < 1.8 && Math.abs(x) < 7;
         const h = nearCorridor ? 0.5 : 1.0 + ((i * 5) % 9) * 0.45;
         dummy.position.set(x, h / 2, z);
@@ -133,16 +170,13 @@ export function OrderEvidence3D({
       const mid2 = new THREE.Vector3(2.4, 1.35, -1.8);
       const routeCurve = new THREE.CatmullRomCurve3([startPos, mid1, mid2, endPos]);
 
-      // Glowing route tube
-      const tubeGeo = new THREE.TubeGeometry(routeCurve, 64, 0.08, 12, false);
-      const tubeMat = new THREE.MeshBasicMaterial({
-        color: 0x3b82f6,
-        transparent: true,
-        opacity: 0.72,
-      });
-      scene.add(new THREE.Mesh(tubeGeo, tubeMat));
+      scene.add(
+        new THREE.Mesh(
+          new THREE.TubeGeometry(routeCurve, 64, 0.08, 12, false),
+          new THREE.MeshBasicMaterial({ color: 0x3b82f6, transparent: true, opacity: 0.72 })
+        )
+      );
 
-      // Ground shadow path
       const groundPts = routeCurve.getPoints(64).map((p) => new THREE.Vector3(p.x, 0.04, p.z));
       scene.add(
         new THREE.Line(
@@ -151,7 +185,6 @@ export function OrderEvidence3D({
         )
       );
 
-      // Origin Kitchen Beacon
       const kitchenBeacon = new THREE.Group();
       kitchenBeacon.position.copy(startPos);
       const kCol = new THREE.Mesh(
@@ -171,7 +204,6 @@ export function OrderEvidence3D({
       kitchenBeacon.add(kCol, kRing);
       scene.add(kitchenBeacon);
 
-      // Destination Drop Beacon
       const destBeacon = new THREE.Group();
       destBeacon.position.copy(endPos);
       const dCol = new THREE.Mesh(
@@ -191,15 +223,10 @@ export function OrderEvidence3D({
       destBeacon.add(dCol, dRing);
       scene.add(destBeacon);
 
-      // Articulated Courier Thermal Pod
       const courierPod = new THREE.Group();
       const chassis = new THREE.Mesh(
         new THREE.BoxGeometry(0.72, 0.38, 1.05),
-        new THREE.MeshStandardMaterial({
-          color: 0xf5f1e8,
-          metalness: 0.5,
-          roughness: 0.25,
-        })
+        new THREE.MeshStandardMaterial({ color: 0xf5f1e8, metalness: 0.5, roughness: 0.25 })
       );
       const vaultCube = new THREE.Mesh(
         new THREE.BoxGeometry(0.56, 0.44, 0.56),
@@ -254,14 +281,10 @@ export function OrderEvidence3D({
           controls.target.lerp(endPos, dt * 4.5);
         }
       };
-    }
-
-    // =========================================================
-    // MODE 2: 3D THERMAL, TILT & SPEED TELEMETRY MATRIX
-    // =========================================================
-    else if (viewMode === "thermal_graph") {
-      camera.position.set(7.2, 6.2, 8.8);
-      controls.target.set(0, 1.5, 0);
+    } else if (viewMode === "thermal_graph") {
+      initialPos.set(7.2, 6.2, 8.8);
+      initialTarget.set(0, 1.5, 0);
+      hasContinuousAnim = false;
 
       const pts =
         order.telemetryPoints.length > 0
@@ -299,7 +322,6 @@ export function OrderEvidence3D({
         const tiltH = Math.max(0.25, Math.min(3.5, pt.tiltDeg * 0.85));
         const speedH = Math.max(0.2, Math.min(3.5, (pt.speedKmh / 40) * 3.2));
 
-        // Row 1 (front, z = 1.6): Core Temperature Pillar
         const tBar = new THREE.Mesh(
           new THREE.BoxGeometry(0.42, tempH, 0.42),
           new THREE.MeshStandardMaterial({
@@ -313,7 +335,6 @@ export function OrderEvidence3D({
         barGroup.add(tBar);
         tempRibbonPts.push(new THREE.Vector3(x, tempH + 0.08, 1.6));
 
-        // Row 2 (mid, z = 0): Gyroscopic Tilt Stability Pillar
         const gBar = new THREE.Mesh(
           new THREE.BoxGeometry(0.42, tiltH, 0.42),
           new THREE.MeshStandardMaterial({
@@ -327,7 +348,6 @@ export function OrderEvidence3D({
         barGroup.add(gBar);
         tiltRibbonPts.push(new THREE.Vector3(x, tiltH + 0.08, 0));
 
-        // Row 3 (back, z = -1.6): Velocity Vector Pillar
         const sBar = new THREE.Mesh(
           new THREE.BoxGeometry(0.42, speedH, 0.42),
           new THREE.MeshStandardMaterial({
@@ -341,7 +361,6 @@ export function OrderEvidence3D({
         barGroup.add(sBar);
       });
 
-      // Connecting 3D telemetry curve ribbons
       if (tempRibbonPts.length >= 2) {
         scene.add(
           new THREE.Line(
@@ -357,7 +376,6 @@ export function OrderEvidence3D({
         );
       }
 
-      // Target Temperature Reference Plane
       const targetPlaneY = Math.max(0.35, (order.targetTempC / maxTempScale) * 4.2);
       const targetSheet = new THREE.Mesh(
         new THREE.PlaneGeometry(span + 1.5, 1.4),
@@ -370,28 +388,31 @@ export function OrderEvidence3D({
       );
       targetSheet.rotation.x = Math.PI / 2;
       targetSheet.position.set(0, targetPlaneY, 1.6);
-      scene.add(targetSheet);
-      scene.add(barGroup);
+      scene.add(targetSheet, barGroup);
+    } else if (viewMode === "kitchen_seal") {
+      initialPos.set(3.1, 2.7, 3.9);
+      initialTarget.set(0, 0.35, 0);
 
-      updateScene = (_dt, elapsed) => {
-        barGroup.position.y = Math.sin(elapsed * 1.4) * 0.03;
-      };
-    }
+      const dishRoot = new THREE.Group();
+      dishRoot.scale.setScalar(0.82);
+      dishRoot.position.y = 0.25;
+      scene.add(dishRoot);
+      scene.add(createContactShadowMesh(2.4, -0.21));
 
-    // =========================================================
-    // MODE 3: 3D KITCHEN PREP & SMART TAMPER VAULT TWIN
-    // =========================================================
-    else if (viewMode === "kitchen_seal") {
-      camera.position.set(3.1, 2.7, 3.9);
-      controls.target.set(0, 0.35, 0);
-
-      const primaryItem = order.items[0];
-      const dish = buildProceduralDish(primaryItem?.model3dType || "ramen", {
-        steamIntensity: order.targetTempC >= 30 ? 0.85 : 0.1,
-      });
-      dish.group.scale.setScalar(0.82);
-      dish.group.position.y = 0.25;
-      scene.add(dish.group);
+      const loader = new GLTFLoader();
+      loader.loadAsync(getDishModelGlbUrl(primaryModel)).then(
+        (gltf) => {
+          if (cancelled) {
+            disposeObject3D(gltf.scene);
+            return;
+          }
+          dishRoot.add(gltf.scene);
+          requestRenderRef.current?.();
+        },
+        () => {
+          // Non-fatal: vault & clasp still remain visible
+        }
+      );
 
       const isSealed = [
         "QUALITY_SEALED",
@@ -401,7 +422,6 @@ export function OrderEvidence3D({
         "DELIVERED",
       ].includes(order.status);
 
-      // Translucent Smart Thermal Vault Crate
       const vaultGrp = new THREE.Group();
       const baseTray = new THREE.Mesh(
         new THREE.BoxGeometry(2.6, 0.16, 2.6),
@@ -427,7 +447,6 @@ export function OrderEvidence3D({
       );
       wireframeEdges.position.y = 0.65;
 
-      // Smart NFC Seal Clasp on top
       const sealClasp = new THREE.Mesh(
         new THREE.CylinderGeometry(0.32, 0.32, 0.12, 24),
         new THREE.MeshStandardMaterial({
@@ -444,23 +463,16 @@ export function OrderEvidence3D({
       scene.add(vaultGrp);
 
       updateScene = (dt, elapsed) => {
-        dish.group.rotation.y += dt * 0.4;
-        if (dish.steam) dish.steam.update(dt, order.targetTempC >= 30 ? 0.8 : 0.1);
+        dishRoot.rotation.y += dt * 0.4;
         sealClasp.rotation.y += dt * 1.1;
         if (!isSealed) {
           sealClasp.position.y = 2.05 + Math.sin(elapsed * 2.4) * 0.12;
         }
       };
-    }
+    } else {
+      initialPos.set(3.8, 3.2, 4.6);
+      initialTarget.set(0, 0.55, 0);
 
-    // =========================================================
-    // MODE 4: 3D LIDAR DROP-ZONE PROOF-OF-DELIVERY EVIDENCE
-    // =========================================================
-    else {
-      camera.position.set(3.8, 3.2, 4.6);
-      controls.target.set(0, 0.55, 0);
-
-      // Architectural Porch / Lobby Floor Slab + Back Wall & Door Frame
       const slab = new THREE.Mesh(
         new THREE.BoxGeometry(5.4, 0.25, 4.4),
         new THREE.MeshStandardMaterial({ color: 0x1c212c, roughness: 0.75 })
@@ -489,17 +501,12 @@ export function OrderEvidence3D({
       door.position.set(0, 1.42, -1.94);
       scene.add(slab, mat, backWall, door);
 
-      // Sealed Delivered CORSO Thermal Parcel
       const offsetX = order.podSummary?.placementOffsetMeters?.[0] ?? 0.3;
       const offsetZ = order.podSummary?.placementOffsetMeters?.[1] ?? 0.15;
 
       const parcel = new THREE.Mesh(
         new THREE.BoxGeometry(0.95, 0.56, 0.72),
-        new THREE.MeshStandardMaterial({
-          color: 0x202531,
-          roughness: 0.35,
-          metalness: 0.4,
-        })
+        new THREE.MeshStandardMaterial({ color: 0x202531, roughness: 0.35, metalness: 0.4 })
       );
       parcel.position.set(offsetX, 0.33, offsetZ);
 
@@ -513,14 +520,12 @@ export function OrderEvidence3D({
       );
       strap.position.set(offsetX, 0.62, offsetZ);
 
-      // 3D LiDAR Calibrated Bounding Box Wireframe
       const lidarBox = new THREE.LineSegments(
         new THREE.EdgesGeometry(new THREE.BoxGeometry(1.16, 0.76, 0.92)),
         new THREE.LineBasicMaterial({ color: 0x22d3a6 })
       );
       lidarBox.position.set(offsetX, 0.38, offsetZ);
 
-      // Sweeping LiDAR Scan Laser Plane
       const laserPlane = new THREE.Mesh(
         new THREE.PlaneGeometry(2.6, 2.2),
         new THREE.MeshBasicMaterial({
@@ -534,6 +539,7 @@ export function OrderEvidence3D({
       laserPlane.position.set(offsetX, 0.1, offsetZ);
 
       scene.add(parcel, strap, lidarBox, laserPlane);
+      scene.add(createContactShadowMesh(2.0, 0.055));
 
       updateScene = (_dt, elapsed) => {
         laserPlane.position.y = 0.08 + ((elapsed * 0.45) % 0.85);
@@ -542,60 +548,190 @@ export function OrderEvidence3D({
       };
     }
 
+    camera.position.copy(initialPos);
+    controls.target.copy(initialTarget);
+    controls.update();
+
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    let rafId = 0;
+    let isRunning = false;
+    let viewportActive = true;
+    let lastTime = performance.now();
+    let elapsed = 0;
+    let dirtyFrames = 4;
+
+    const pauseCtrl = createViewportPauseController(container, (active) => {
+      viewportActive = active;
+      if (active) {
+        dirtyFrames = Math.max(dirtyFrames, 2);
+        scheduleTick();
+      } else {
+        stopTick();
+      }
+    });
+    viewportActive = pauseCtrl.isActive();
+
+    function stopTick() {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      isRunning = false;
+    }
+
+    function scheduleTick() {
+      if (cancelled || !viewportActive || isRunning) return;
+      lastTime = performance.now();
+      isRunning = true;
+      rafId = requestAnimationFrame(tick);
+    }
+
+    requestRenderRef.current = () => {
+      dirtyFrames = Math.max(dirtyFrames, 12);
+      scheduleTick();
+    };
+
+    const handleControlChange = () => {
+      dirtyFrames = Math.max(dirtyFrames, 6);
+      scheduleTick();
+    };
+    controls.addEventListener("change", handleControlChange);
+
+    const unbindKeys = bindAccessibleOrbitControls(
+      container,
+      camera,
+      controls,
+      initialPos,
+      initialTarget,
+      () => {
+        dirtyFrames = Math.max(dirtyFrames, 6);
+        scheduleTick();
+      }
+    );
+
     const ro = new ResizeObserver(() => {
       const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      dirtyFrames = Math.max(dirtyFrames, 2);
+      scheduleTick();
     });
     ro.observe(container);
 
-    let lastTime = performance.now();
-    let elapsed = 0;
-    let rafId = 0;
-
     const tick = (now: number) => {
-      rafId = requestAnimationFrame(tick);
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      rafId = 0;
+      isRunning = false;
+      if (cancelled || !viewportActive) return;
+
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
-      elapsed += dt;
+      if (!prefersReducedMotion) {
+        elapsed += dt;
+      }
 
       updateScene(dt, elapsed);
-      controls.update();
+      const controlsChanged = controls.update();
       renderer.render(scene, camera);
+
+      if (dirtyFrames > 0) dirtyFrames -= 1;
+
+      const keepLooping =
+        (!prefersReducedMotion && hasContinuousAnim) ||
+        controlsChanged ||
+        dirtyFrames > 0;
+      if (keepLooping) {
+        scheduleTick();
+      }
     };
-    rafId = requestAnimationFrame(tick);
+
+    scheduleTick();
 
     return () => {
-      cancelAnimationFrame(rafId);
+      cancelled = true;
+      stopTick();
+      requestRenderRef.current = null;
+      controls.removeEventListener("change", handleControlChange);
+      unbindKeys();
+      pauseCtrl.dispose();
       ro.disconnect();
       controls.dispose();
+      disposeEnv();
       disposeObject3D(scene);
-      renderer.dispose();
+      disposeSafeRenderer(renderer);
+      slotRelease();
     };
-  }, [order, viewMode]);
+  }, [uid, order, viewMode, primaryModel, evicted, mountRevision]);
 
   if (webglFailed) {
     return (
       <div
-        className={`${heightClass} w-full rounded-2xl border border-white/10 bg-[#0d1017] flex flex-col items-center justify-center p-6 text-center`}
+        role="region"
+        aria-label={`Order evidence summary for ${order.id}`}
+        className={`${heightClass} w-full relative overflow-hidden rounded-2xl border border-white/10 bg-[#0d1017] flex flex-col items-center justify-center p-6 text-center`}
       >
-        <span className="text-xs font-mono-tech uppercase tracking-widest text-[#22d3a6]">
-          3D Evidence Mode: {viewMode}
-        </span>
-        <p className="mt-2 text-sm text-[#b7b3a8]">
-          Order {order.id} • {order.status} • {order.currentTempC}°C
-        </p>
+        <Image
+          src={posterUrl}
+          alt={`${order.id} evidence poster`}
+          fill
+          sizes="(max-width: 768px) 100vw, 60vw"
+          className="object-cover opacity-35"
+        />
+        <div className="relative z-10 space-y-2 max-w-md rounded-2xl bg-[#08090c]/85 px-5 py-4 border border-white/15">
+          <span className="text-xs font-mono-tech uppercase tracking-widest text-[#22d3a6]">
+            3D Evidence Mode: {viewMode}
+          </span>
+          <p className="text-sm text-[#f5f1e8]">
+            {sceneSummary}
+          </p>
+        </div>
       </div>
     );
   }
 
   return (
-    <div
-      ref={containerRef}
-      className={`${heightClass} w-full relative overflow-hidden rounded-2xl cursor-grab active:cursor-grabbing`}
-      aria-label={`3D order visualistic evidence: ${viewMode}`}
-    />
+    <div className={`${heightClass} w-full relative overflow-hidden rounded-2xl bg-[#090b10]`}>
+      <p id={descId} className="sr-only">
+        {`${sceneSummary} Use arrow keys to orbit, plus and minus to zoom, 0 to reset view.`}
+      </p>
+
+      {evicted ? (
+        <div className="h-full w-full relative flex flex-col items-center justify-center p-6 text-center gap-3 border border-white/10 rounded-2xl">
+          <Image
+            src={posterUrl}
+            alt={`${order.id} evidence poster`}
+            fill
+            sizes="(max-width: 768px) 100vw, 60vw"
+            className="object-cover opacity-30"
+          />
+          <div className="relative z-10 space-y-3 rounded-2xl bg-[#08090c]/90 px-5 py-4 border border-white/15 max-w-lg">
+            <p className="text-xs font-mono-tech text-[#b7b3a8]">{sceneSummary}</p>
+            <button
+              type="button"
+              onClick={() => {
+                setEvicted(false);
+                setMountRevision((v) => v + 1);
+              }}
+              className="min-h-[36px] rounded-xl bg-[#ff6b2c] px-4 py-1.5 text-xs font-semibold text-[#08090c] cursor-pointer"
+            >
+              Reactivate 3D Evidence Viewport
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div
+          ref={containerRef}
+          tabIndex={0}
+          role="region"
+          aria-label={`3D order visualistic evidence: ${viewMode}`}
+          aria-describedby={descId}
+          className="h-full w-full cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-[#22d3a6]"
+        />
+      )}
+    </div>
   );
 }

@@ -277,7 +277,7 @@ export default function AuthPage() {
                   type="button"
                   onClick={() => setShowPass((v) => !v)}
                   aria-label="Toggle password visibility"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-[#7b7973] hover:text-white cursor-pointer"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#b0aca0] hover:text-white cursor-pointer"
                 >
                   {showPass ? (
                     <EyeOff className="h-4 w-4" />
@@ -355,7 +355,7 @@ export default function AuthPage() {
                             • Sandboxed
                           </span>
                         </span>
-                        <span className="font-mono-tech text-[10px] text-[#7b7973]">
+                        <span className="font-mono-tech text-[10px] text-[#b0aca0]">
                           Launch Sandbox →
                         </span>
                       </div>

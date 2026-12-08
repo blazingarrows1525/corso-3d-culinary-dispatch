@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import { Client } from "pg";
 import { getDb } from "./db";
 import { buildPgConfig } from "./db/pg-config";
+import { invalidateSsrCache } from "./ssr-cache";
 
 interface PubSubEnvelope {
   kind: "order" | "chat";
@@ -88,6 +89,8 @@ async function publishPgNotify(envelope: PubSubEnvelope): Promise<void> {
 export { ensurePgListener as ensureRealtimeListener };
 
 export async function emitOrderUpdate(orderId: string, payload: unknown): Promise<void> {
+  invalidateSsrCache("page:home");
+  invalidateSsrCache("ml-gates:");
   const bus = getBus();
   bus.emit(`order:${orderId}`, payload);
   bus.emit("ops:orders", { orderId, payload });
