@@ -23,6 +23,13 @@ jobs:
       - run: npm ci
       - run: git show HEAD:src/lib/ml/model-registry.json > "$RUNNER_TEMP/committed-registry.json"
       - run: python ml/train_and_gate.py
+      - name: Upload regenerated ML registry (CI Linux build is the source of truth)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ml-model-registry
+          path: src/lib/ml/model-registry.json
+          retention-days: 14
       - name: Verify regenerated ML registry matches the committed artifact (float tolerance, exact structure)
         run: python ml/verify_registry.py "$RUNNER_TEMP/committed-registry.json" src/lib/ml/model-registry.json
       - name: Verify 1,000-vector Python scikit-learn <-> TypeScript inference parity (< 1e-6)
