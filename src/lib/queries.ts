@@ -1,0 +1,1249 @@
+import crypto from "node:crypto";
+import { getDb } from "./db";
+import { emitOrderUpdate } from "./event-bus";
+import { recordAuditLog } from "./auth";
+import {
+  computeEvidenceHash,
+  generateOtp4,
+  generateSealCode,
+  safeEqualString,
+  verifyEvidenceChain,
+} from "./security";
+import type {
+  AuditLogRecord,
+  ChatAttachment,
+  ChatChannel,
+  ChatMessageRecord,
+  ChatThreadRecord,
+  Dish3DConfig,
+  DishModifierOption,
+  DropZoneType,
+  MenuItem,
+  Model3DType,
+  OrderEvidenceEvent,
+  OrderItemRecord,
+  OrderRecord,
+  OrderStatus,
+  OrderTelemetryPoint,
+  PodSummary,
+  PublicUser,
+  Restaurant,
+} from "./types";
+
+function parseJson<T>(raw: unknown, fallback: T): T {
+  if (typeof raw !== "string") return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function mapRestaurantRow(row: Record<string, unknown>): Restaurant {
+  return {
+    id: String(row.id),
+    slug: String(row.slug),
+    name: String(row.name),
+    cuisine: String(row.cuisine),
+    tagline: String(row.tagline),
+    description: String(row.description),
+    rating: Number(row.rating),
+    reviewCount: Number(row.review_count),
+    etaMin: Number(row.eta_min),
+    etaMax: Number(row.eta_max),
+    deliveryFeeCents: Number(row.delivery_fee_cents),
+    minOrderCents: Number(row.min_order_cents),
+    kitchenLat: Number(row.kitchen_lat),
+    kitchenLng: Number(row.kitchen_lng),
+    district: String(row.district),
+    accentColor: String(row.accent_color),
+    thermalBadge: String(row.thermal_badge),
+    isOpen: Boolean(row.is_open),
+  };
+}
+
+export function mapMenuItemRow(row: Record<string, unknown>): MenuItem {
+  return {
+    id: String(row.id),
+    restaurantId: String(row.restaurant_id),
+    restaurantName: row.restaurant_name ? String(row.restaurant_name) : undefined,
+    restaurantSlug: row.restaurant_slug ? String(row.restaurant_slug) : undefined,
+    name: String(row.name),
+    slug: String(row.slug),
+    category: String(row.category),
+    description: String(row.description),
+    priceCents: Number(row.price_cents),
+    calories: Number(row.calories),
+    proteinG: Number(row.protein_g),
+    carbsG: Number(row.carbs_g),
+    fatG: Number(row.fat_g),
+    prepMinutes: Number(row.prep_minutes),
+    targetTempC: Number(row.target_temp_c),
+    dietaryTags: parseJson<string[]>(row.dietary_tags, []),
+    allergens: parseJson<string[]>(row.allergens, []),
+    model3dType: String(row.model_3d_type) as Model3DType,
+    model3dConfig: parseJson<Dish3DConfig>(row.model_3d_config, {
+      primaryColor: "#ff6b2c",
+      secondaryColor: "#f5f1e8",
+      accentColor: "#22d3a6",
+      garnishColor: "#4ade80",
+      steamIntensity: 0.6,
+      explodedLayers: [],
+    }),
+    modifiers: parseJson<DishModifierOption[]>(row.modifiers_json, []),
+    isFeatured: Boolean(row.is_featured),
+    isAvailable: Boolean(row.is_available),
+  };
+}
+
+export function listRestaurants(): Restaurant[] {
+  const db = getDb();
+  const rows = db.prepare(`SELECT * FROM restaurants ORDER BY rating DESC`).all();
+  return rows.map(mapRestaurantRow);
+}
+
+export function getRestaurantBySlug(slug: string): Restaurant | null {
+  const db = getDb();
+  const row = db.prepare(`SELECT * FROM restaurants WHERE slug = ?`).get(slug);
+  return row ? mapRestaurantRow(row) : null;
+}
+
+export function listMenuItems(filters?: {
+  restaurantId?: string;
+  search?: string;
+  tag?: string;
+  model3dType?: string;
+  featuredOnly?: boolean;
+}): MenuItem[] {
+  const db = getDb();
+  const clauses: string[] = ["m.is_available = 1"];
+  const params: Array<string | number> = [];
+
+  if (filters?.restaurantId) {
+    clauses.push("m.restaurant_id = ?");
+    params.push(filters.restaurantId);
+  }
+  if (filters?.model3dType) {
+    clauses.push("m.model_3d_type = ?");
+    params.push(filters.model3dType);
+  }
+  if (filters?.featuredOnly) {
+    clauses.push("m.is_featured = 1");
+  }
+  if (filters?.search) {
+    const q = `%${filters.search.toLowerCase()}%`;
+    clauses.push("(LOWER(m.name) LIKE ? OR LOWER(m.description) LIKE ? OR LOWER(r.name) LIKE ?)");
+    params.push(q, q, q);
+  }
+
+  const sql = `
+    SELECT m.*, r.name AS restaurant_name, r.slug AS restaurant_slug
+    FROM menu_items m
+    JOIN restaurants r ON r.id = m.restaurant_id
+    WHERE ${clauses.join(" AND ")}
+    ORDER BY m.is_featured DESC, m.name ASC
+  `;
+  const rows = db.prepare(sql).all(...params);
+  let items = rows.map(mapMenuItemRow);
+  if (filters?.tag) {
+    const needle = filters.tag.toLowerCase();
+    items = items.filter((it) =>
+      it.dietaryTags.some((t) => t.toLowerCase().includes(needle))
+    );
+  }
+  return items;
+}
+
+export function getPromoByCode(code: string) {
+  const db = getDb();
+  const row = db
+    .prepare(`SELECT * FROM promo_codes WHERE UPPER(code) = UPPER(?) AND active = 1`)
+    .get(code.trim());
+  if (!row) return null;
+  return {
+    code: String(row.code),
+    discountType: String(row.discount_type) as "percent" | "flat_cents" | "free_delivery",
+    discountValue: Number(row.discount_value),
+    minSubtotalCents: Number(row.min_subtotal_cents),
+    description: String(row.description),
+  };
+}
+
+export function calculateDiscountCents(
+  promoCode: string | null | undefined,
+  subtotalCents: number,
+  deliveryFeeCents: number
+): { promoCode: string | null; discountCents: number; description: string | null } {
+  if (!promoCode || !promoCode.trim()) {
+    return { promoCode: null, discountCents: 0, description: null };
+  }
+  const promo = getPromoByCode(promoCode);
+  if (!promo || subtotalCents < promo.minSubtotalCents) {
+    return { promoCode: null, discountCents: 0, description: null };
+  }
+  let discountCents = 0;
+  if (promo.discountType === "percent") {
+    discountCents = Math.round((subtotalCents * promo.discountValue) / 100);
+  } else if (promo.discountType === "flat_cents") {
+    discountCents = Math.min(subtotalCents, promo.discountValue);
+  } else if (promo.discountType === "free_delivery") {
+    discountCents = deliveryFeeCents;
+  }
+  return { promoCode: promo.code, discountCents, description: promo.description };
+}
+
+function hydrateOrderRow(
+  row: Record<string, unknown>,
+  viewer: PublicUser
+): OrderRecord {
+  const db = getDb();
+  const orderId = String(row.id);
+
+  const itemRows = db
+    .prepare(`SELECT * FROM order_items WHERE order_id = ?`)
+    .all(orderId);
+  const items: OrderItemRecord[] = itemRows.map((it) => ({
+    id: String(it.id),
+    orderId: String(it.order_id),
+    menuItemId: String(it.menu_item_id),
+    name: String(it.name),
+    model3dType: String(it.model_3d_type) as Model3DType,
+    quantity: Number(it.quantity),
+    unitPriceCents: Number(it.unit_price_cents),
+    modifiers: parseJson<DishModifierOption[]>(it.modifiers_json, []),
+    specialNotes: it.special_notes ? String(it.special_notes) : null,
+  }));
+
+  const evRows = db
+    .prepare(`SELECT * FROM order_evidence_events WHERE order_id = ? ORDER BY seq ASC`)
+    .all(orderId);
+  const evidenceEvents: OrderEvidenceEvent[] = evRows.map((ev) => ({
+    id: String(ev.id),
+    orderId: String(ev.order_id),
+    seq: Number(ev.seq),
+    stage: String(ev.stage) as OrderStatus,
+    title: String(ev.title),
+    detail: String(ev.detail),
+    actorRole: String(ev.actor_role),
+    actorName: String(ev.actor_name),
+    tempC: Number(ev.temp_c),
+    tiltDeg: Number(ev.tilt_deg),
+    sealStatus: String(ev.seal_status),
+    evidenceType: String(ev.evidence_type) as OrderEvidenceEvent["evidenceType"],
+    metadata: parseJson<Record<string, unknown>>(ev.metadata_json, {}),
+    prevHash: String(ev.prev_hash),
+    eventHash: String(ev.event_hash),
+    createdAt: String(ev.created_at),
+  }));
+
+  const telRows = db
+    .prepare(`SELECT * FROM order_telemetry_points WHERE order_id = ? ORDER BY seq ASC`)
+    .all(orderId);
+  const telemetryPoints: OrderTelemetryPoint[] = telRows.map((t) => ({
+    id: String(t.id),
+    orderId: String(t.order_id),
+    seq: Number(t.seq),
+    progressPct: Number(t.progress_pct),
+    lat: Number(t.lat),
+    lng: Number(t.lng),
+    altitudeM: Number(t.altitude_m),
+    speedKmh: Number(t.speed_kmh),
+    tempC: Number(t.temp_c),
+    humidityPct: Number(t.humidity_pct),
+    tiltDeg: Number(t.tilt_deg),
+    gForce: Number(t.g_force),
+    recordedAt: String(t.recorded_at),
+  }));
+
+  const canSeeOtp =
+    viewer.id === String(row.customer_id) || viewer.role === "admin";
+
+  return {
+    id: orderId,
+    customerId: String(row.customer_id),
+    customerName: row.customer_name ? String(row.customer_name) : undefined,
+    restaurantId: String(row.restaurant_id),
+    restaurantName: String(row.restaurant_name),
+    restaurantSlug: String(row.restaurant_slug),
+    restaurantDistrict: String(row.restaurant_district),
+    kitchenLat: Number(row.kitchen_lat),
+    kitchenLng: Number(row.kitchen_lng),
+    courierId: row.courier_id ? String(row.courier_id) : null,
+    courierName: row.courier_name ? String(row.courier_name) : null,
+    status: String(row.status) as OrderStatus,
+    subtotalCents: Number(row.subtotal_cents),
+    deliveryFeeCents: Number(row.delivery_fee_cents),
+    thermalVaultFeeCents: Number(row.thermal_vault_fee_cents),
+    taxCents: Number(row.tax_cents),
+    tipCents: Number(row.tip_cents),
+    discountCents: Number(row.discount_cents),
+    totalCents: Number(row.total_cents),
+    promoCode: row.promo_code ? String(row.promo_code) : null,
+    paymentMethod: String(row.payment_method),
+    paymentLast4: row.payment_last4 ? String(row.payment_last4) : null,
+    paymentStatus: String(row.payment_status),
+    deliveryAddress: String(row.delivery_address),
+    deliveryInstructions: row.delivery_instructions
+      ? String(row.delivery_instructions)
+      : null,
+    dropZoneType: String(row.drop_zone_type) as DropZoneType,
+    deliveryLat: Number(row.delivery_lat),
+    deliveryLng: Number(row.delivery_lng),
+    deliveryOtp: canSeeOtp ? String(row.delivery_otp) : undefined,
+    otpVerified: Boolean(row.otp_verified),
+    sealCode: String(row.seal_code),
+    sealIntact: Boolean(row.seal_intact),
+    targetTempC: Number(row.target_temp_c),
+    currentTempC: Number(row.current_temp_c),
+    progressPct: Number(row.progress_pct),
+    estimatedMinutesLeft: Number(row.estimated_minutes_left),
+    podSummary: row.pod_summary ? parseJson<PodSummary | null>(row.pod_summary, null) : null,
+    rating: row.rating !== null ? Number(row.rating) : null,
+    reviewComment: row.review_comment ? String(row.review_comment) : null,
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+    deliveredAt: row.delivered_at ? String(row.delivered_at) : null,
+    items,
+    evidenceEvents,
+    telemetryPoints,
+    chainVerified: verifyEvidenceChain(evidenceEvents),
+  };
+}
+
+export function canAccessOrder(orderCustomerId: string, viewer: PublicUser): boolean {
+  if (viewer.role === "customer") {
+    return orderCustomerId === viewer.id;
+  }
+  return ["courier", "merchant", "support_agent", "admin"].includes(viewer.role);
+}
+
+export function listOrdersForViewer(viewer: PublicUser): OrderRecord[] {
+  const db = getDb();
+  const baseQuery = `
+    SELECT o.*,
+      c.name AS customer_name,
+      r.name AS restaurant_name,
+      r.slug AS restaurant_slug,
+      r.district AS restaurant_district,
+      r.kitchen_lat AS kitchen_lat,
+      r.kitchen_lng AS kitchen_lng,
+      cr.name AS courier_name
+    FROM orders o
+    JOIN users c ON c.id = o.customer_id
+    JOIN restaurants r ON r.id = o.restaurant_id
+    LEFT JOIN users cr ON cr.id = o.courier_id
+  `;
+
+  const rows =
+    viewer.role === "customer"
+      ? db
+          .prepare(`${baseQuery} WHERE o.customer_id = ? ORDER BY o.created_at DESC`)
+          .all(viewer.id)
+      : db.prepare(`${baseQuery} ORDER BY o.created_at DESC`).all();
+
+  return rows.map((r) => hydrateOrderRow(r, viewer));
+}
+
+export function getOrderByIdForViewer(
+  orderId: string,
+  viewer: PublicUser
+): { order: OrderRecord | null; forbidden: boolean } {
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT o.*,
+        c.name AS customer_name,
+        r.name AS restaurant_name,
+        r.slug AS restaurant_slug,
+        r.district AS restaurant_district,
+        r.kitchen_lat AS kitchen_lat,
+        r.kitchen_lng AS kitchen_lng,
+        cr.name AS courier_name
+      FROM orders o
+      JOIN users c ON c.id = o.customer_id
+      JOIN restaurants r ON r.id = o.restaurant_id
+      LEFT JOIN users cr ON cr.id = o.courier_id
+      WHERE o.id = ?`
+    )
+    .get(orderId);
+
+  if (!row) return { order: null, forbidden: false };
+  if (!canAccessOrder(String(row.customer_id), viewer)) {
+    return { order: null, forbidden: true };
+  }
+  return { order: hydrateOrderRow(row, viewer), forbidden: false };
+}
+
+export interface CreateOrderInput {
+  restaurantId: string;
+  items: Array<{
+    menuItemId: string;
+    quantity: number;
+    modifierIds: string[];
+    specialNotes?: string;
+  }>;
+  deliveryAddress: string;
+  deliveryInstructions?: string;
+  dropZoneType: DropZoneType;
+  deliveryLat: number;
+  deliveryLng: number;
+  tipCents: number;
+  thermalVaultUpgrade: boolean;
+  promoCode?: string;
+  paymentMethod: "card_tok" | "wallet_pay" | "cod";
+  paymentLast4?: string;
+  idempotencyKey?: string;
+}
+
+export function createOrderFromCheckout(
+  user: PublicUser,
+  input: CreateOrderInput,
+  ipAddress: string
+): { order: OrderRecord; deduplicated: boolean } {
+  const db = getDb();
+
+  // Idempotency protection
+  if (input.idempotencyKey) {
+    const existing = db
+      .prepare(`SELECT id, customer_id FROM orders WHERE idempotency_key = ?`)
+      .get(input.idempotencyKey);
+    if (existing) {
+      if (String(existing.customer_id) !== user.id) {
+        throw new Error("IDEMPOTENCY_CONFLICT");
+      }
+      const fetched = getOrderByIdForViewer(String(existing.id), user);
+      if (fetched.order) {
+        return { order: fetched.order, deduplicated: true };
+      }
+    }
+  }
+
+  const restaurantRow = db
+    .prepare(`SELECT * FROM restaurants WHERE id = ? AND is_open = 1`)
+    .get(input.restaurantId);
+  if (!restaurantRow) {
+    throw new Error("RESTAURANT_NOT_FOUND");
+  }
+  const restaurant = mapRestaurantRow(restaurantRow);
+
+  if (!input.items || input.items.length === 0) {
+    throw new Error("EMPTY_ORDER");
+  }
+
+  let subtotalCents = 0;
+  let weightedTempSum = 0;
+  let totalQty = 0;
+  const resolvedItems: Array<{
+    menuItem: MenuItem;
+    quantity: number;
+    modifiers: DishModifierOption[];
+    unitPriceCents: number;
+    specialNotes: string | null;
+  }> = [];
+
+  for (const reqItem of input.items) {
+    const row = db
+      .prepare(`SELECT * FROM menu_items WHERE id = ? AND restaurant_id = ? AND is_available = 1`)
+      .get(reqItem.menuItemId, restaurant.id);
+    if (!row) {
+      throw new Error(`MENU_ITEM_INVALID:${reqItem.menuItemId}`);
+    }
+    const menuItem = mapMenuItemRow(row);
+    const chosenModifiers = menuItem.modifiers.filter((m) =>
+      reqItem.modifierIds.includes(m.id)
+    );
+    const modTotal = chosenModifiers.reduce((acc, m) => acc + m.priceCents, 0);
+    const unitPriceCents = menuItem.priceCents + modTotal;
+    subtotalCents += unitPriceCents * reqItem.quantity;
+    weightedTempSum += menuItem.targetTempC * reqItem.quantity;
+    totalQty += reqItem.quantity;
+
+    resolvedItems.push({
+      menuItem,
+      quantity: reqItem.quantity,
+      modifiers: chosenModifiers,
+      unitPriceCents,
+      specialNotes: reqItem.specialNotes?.slice(0, 240) || null,
+    });
+  }
+
+  const targetTempC = Number((weightedTempSum / Math.max(1, totalQty)).toFixed(1));
+  const deliveryFeeCents = restaurant.deliveryFeeCents;
+  const thermalVaultFeeCents = input.thermalVaultUpgrade ? 199 : 150;
+  const promoResult = calculateDiscountCents(
+    input.promoCode,
+    subtotalCents,
+    deliveryFeeCents
+  );
+  const taxableBase = Math.max(0, subtotalCents - promoResult.discountCents);
+  const taxCents = Math.round(taxableBase * 0.08875);
+  const totalCents = Math.max(
+    0,
+    subtotalCents +
+      deliveryFeeCents +
+      thermalVaultFeeCents +
+      taxCents +
+      input.tipCents -
+      promoResult.discountCents
+  );
+
+  const nowIso = new Date().toISOString();
+  const orderNum = crypto.randomInt(1000, 9999);
+  const orderId = `ORD-2026-${orderNum}${crypto.randomBytes(1).toString("hex").toUpperCase()}`;
+  const otp = generateOtp4();
+  const sealCode = generateSealCode();
+
+  db.exec("BEGIN");
+  try {
+    db.prepare(
+      `INSERT INTO orders (
+        id, customer_id, restaurant_id, courier_id, status,
+        subtotal_cents, delivery_fee_cents, thermal_vault_fee_cents, tax_cents, tip_cents,
+        discount_cents, total_cents, promo_code, payment_method, payment_last4, payment_status,
+        delivery_address, delivery_instructions, drop_zone_type, delivery_lat, delivery_lng,
+        delivery_otp, otp_verified, seal_code, seal_intact, target_temp_c, current_temp_c,
+        progress_pct, estimated_minutes_left, idempotency_key, pod_summary, rating, review_comment,
+        created_at, updated_at, delivered_at
+      ) VALUES (?, ?, ?, NULL, 'PLACED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 1, ?, ?, 5, ?, ?, NULL, NULL, NULL, ?, ?, NULL)`
+    ).run(
+      orderId,
+      user.id,
+      restaurant.id,
+      subtotalCents,
+      deliveryFeeCents,
+      thermalVaultFeeCents,
+      taxCents,
+      input.tipCents,
+      promoResult.discountCents,
+      totalCents,
+      promoResult.promoCode,
+      input.paymentMethod,
+      input.paymentLast4 || (input.paymentMethod === "cod" ? null : "4242"),
+      input.paymentMethod === "cod" ? "pay_on_delivery" : "authorized_settled",
+      input.deliveryAddress,
+      input.deliveryInstructions || null,
+      input.dropZoneType,
+      input.deliveryLat,
+      input.deliveryLng,
+      otp,
+      sealCode,
+      targetTempC,
+      targetTempC,
+      restaurant.etaMax,
+      input.idempotencyKey || null,
+      nowIso,
+      nowIso
+    );
+
+    const insertItemStmt = db.prepare(
+      `INSERT INTO order_items (
+        id, order_id, menu_item_id, name, model_3d_type, quantity, unit_price_cents, modifiers_json, special_notes
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const ri of resolvedItems) {
+      insertItemStmt.run(
+        `oi-${crypto.randomUUID().slice(0, 8)}`,
+        orderId,
+        ri.menuItem.id,
+        ri.menuItem.name,
+        ri.menuItem.model3dType,
+        ri.quantity,
+        ri.unitPriceCents,
+        JSON.stringify(ri.modifiers),
+        ri.specialNotes
+      );
+    }
+
+    const prevHash = "GENESIS_00000000000000000000000000000000";
+    const evTitle = "Encrypted Order & 3D Thermal Twin Initialized";
+    const evHash = computeEvidenceHash({
+      orderId,
+      seq: 1,
+      stage: "PLACED",
+      title: evTitle,
+      actorRole: user.role,
+      tempC: targetTempC,
+      tiltDeg: 0,
+      sealStatus: "PENDING_SEAL",
+      evidenceType: "prep_3d",
+      createdAt: nowIso,
+      prevHash,
+    });
+
+    db.prepare(
+      `INSERT INTO order_evidence_events (
+        id, order_id, seq, stage, title, detail, actor_role, actor_name,
+        temp_c, tilt_deg, seal_status, evidence_type, metadata_json, prev_hash, event_hash, created_at
+      ) VALUES (?, ?, 1, 'PLACED', ?, ?, ?, ?, ?, 0, 'PENDING_SEAL', 'prep_3d', ?, ?, ?, ?)`
+    ).run(
+      `ev-${orderId}-1`,
+      orderId,
+      evTitle,
+      `Order dispatched to ${restaurant.name} with ${input.dropZoneType} drop-zone protocol and smart seal ${sealCode}.`,
+      user.role,
+      user.name,
+      targetTempC,
+      JSON.stringify({
+        totalCents,
+        promoCode: promoResult.promoCode,
+        sealCode,
+        dropZoneType: input.dropZoneType,
+      }),
+      prevHash,
+      evHash,
+      nowIso
+    );
+
+    db.prepare(
+      `INSERT INTO order_telemetry_points (
+        id, order_id, seq, progress_pct, lat, lng, altitude_m, speed_kmh,
+        temp_c, humidity_pct, tilt_deg, g_force, recorded_at
+      ) VALUES (?, ?, 1, 0, ?, ?, 11.2, 0, ?, 40.0, 0.0, 1.0, ?)`
+    ).run(
+      `tel-${orderId}-1`,
+      orderId,
+      restaurant.kitchenLat,
+      restaurant.kitchenLng,
+      targetTempC,
+      nowIso
+    );
+
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+
+  recordAuditLog({
+    userId: user.id,
+    action: "ORDER_CREATED",
+    resourceType: "order",
+    resourceId: orderId,
+    ipAddress,
+    status: "success",
+    detail: `Placed order ${orderId} ($${(totalCents / 100).toFixed(2)}) with seal ${sealCode}`,
+  });
+
+  const created = getOrderByIdForViewer(orderId, user).order!;
+  emitOrderUpdate(orderId, created);
+  return { order: created, deduplicated: false };
+}
+
+const NEXT_STAGE_MAP: Record<OrderStatus, OrderStatus | null> = {
+  PLACED: "CONFIRMED",
+  CONFIRMED: "PREPARING",
+  PREPARING: "QUALITY_SEALED",
+  QUALITY_SEALED: "PICKED_UP",
+  PICKED_UP: "IN_TRANSIT",
+  IN_TRANSIT: "ARRIVING",
+  ARRIVING: "DELIVERED",
+  DELIVERED: null,
+  CANCELLED: null,
+};
+
+const STAGE_META: Record<
+  Exclude<OrderStatus, "CANCELLED">,
+  {
+    progressPct: number;
+    etaMinLeft: number;
+    title: string;
+    detail: string;
+    sealStatus: string;
+    evidenceType: OrderEvidenceEvent["evidenceType"];
+    speedKmh: number;
+  }
+> = {
+  PLACED: {
+    progressPct: 5,
+    etaMinLeft: 26,
+    title: "Order Received",
+    detail: "Order queued for kitchen verification.",
+    sealStatus: "PENDING_SEAL",
+    evidenceType: "prep_3d",
+    speedKmh: 0,
+  },
+  CONFIRMED: {
+    progressPct: 16,
+    etaMinLeft: 22,
+    title: "Kitchen Station Assigned",
+    detail: "Chef accepted ticket and warmed thermal chamber.",
+    sealStatus: "PENDING_SEAL",
+    evidenceType: "prep_3d",
+    speedKmh: 0,
+  },
+  PREPARING: {
+    progressPct: 30,
+    etaMinLeft: 17,
+    title: "Precision Culinary Prep Active",
+    detail: "Dish finishing at target core temperature with zero-cross-contact plating.",
+    sealStatus: "PENDING_SEAL",
+    evidenceType: "prep_3d",
+    speedKmh: 0,
+  },
+  QUALITY_SEALED: {
+    progressPct: 44,
+    etaMinLeft: 13,
+    title: "Smart Tamper Seal Locked & Verified",
+    detail: "NFC tamper seal locked; thermal vault chamber stabilized.",
+    sealStatus: "LOCKED_INTACT",
+    evidenceType: "thermal_seal_3d",
+    speedKmh: 0,
+  },
+  PICKED_UP: {
+    progressPct: 54,
+    etaMinLeft: 10,
+    title: "Courier Custody Handoff Signed",
+    detail: "Stabilized courier pod scanned seal code and departed restaurant hub.",
+    sealStatus: "LOCKED_INTACT",
+    evidenceType: "route_3d",
+    speedKmh: 22.5,
+  },
+  IN_TRANSIT: {
+    progressPct: 76,
+    etaMinLeft: 5,
+    title: "Active 3D Urban Vector Transit",
+    detail: "Courier cruising main corridor with continuous thermal & tilt telemetry.",
+    sealStatus: "LOCKED_INTACT",
+    evidenceType: "route_3d",
+    speedKmh: 29.8,
+  },
+  ARRIVING: {
+    progressPct: 92,
+    etaMinLeft: 2,
+    title: "Courier Entering Drop-Zone Geofence",
+    detail: "Arriving within 25m of destination. Delivery OTP handshake & LiDAR PoD ready.",
+    sealStatus: "LOCKED_INTACT",
+    evidenceType: "otp_handshake",
+    speedKmh: 8.4,
+  },
+  DELIVERED: {
+    progressPct: 100,
+    etaMinLeft: 0,
+    title: "3D LiDAR Proof-of-Delivery Verified",
+    detail: "OTP handshake confirmed, tamper seal verified intact, and drop-zone 3D bounding scan archived.",
+    sealStatus: "VERIFIED_DELIVERED",
+    evidenceType: "lidar_pod_3d",
+    speedKmh: 0,
+  },
+};
+
+export function advanceOrderStage(params: {
+  orderId: string;
+  actor: PublicUser;
+  targetStage?: OrderStatus;
+  otpInput?: string;
+  courierNote?: string;
+  actorLabelOverride?: string;
+  ipAddress?: string;
+}): { order: OrderRecord; error?: string; statusCode?: number } {
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT o.*, r.kitchen_lat, r.kitchen_lng
+       FROM orders o
+       JOIN restaurants r ON r.id = o.restaurant_id
+       WHERE o.id = ?`
+    )
+    .get(params.orderId);
+
+  if (!row) {
+    return { order: null as unknown as OrderRecord, error: "Order not found", statusCode: 404 };
+  }
+
+  const currentStatus = String(row.status) as OrderStatus;
+  if (currentStatus === "DELIVERED" || currentStatus === "CANCELLED") {
+    return {
+      order: null as unknown as OrderRecord,
+      error: `Order is already in terminal state ${currentStatus}`,
+      statusCode: 409,
+    };
+  }
+
+  const nextStatus = params.targetStage || NEXT_STAGE_MAP[currentStatus];
+  if (!nextStatus || nextStatus === "CANCELLED") {
+    return {
+      order: null as unknown as OrderRecord,
+      error: "Invalid next order stage",
+      statusCode: 422,
+    };
+  }
+
+  // Enforce sequential or forward transition
+  const orderedStages: OrderStatus[] = [
+    "PLACED",
+    "CONFIRMED",
+    "PREPARING",
+    "QUALITY_SEALED",
+    "PICKED_UP",
+    "IN_TRANSIT",
+    "ARRIVING",
+    "DELIVERED",
+  ];
+  if (orderedStages.indexOf(nextStatus) <= orderedStages.indexOf(currentStatus)) {
+    return {
+      order: null as unknown as OrderRecord,
+      error: `Cannot transition backwards from ${currentStatus} to ${nextStatus}`,
+      statusCode: 422,
+    };
+  }
+
+  // OTP verification check on DELIVERED if otpInput supplied (or required by courier role)
+  let otpVerified = Boolean(row.otp_verified);
+  if (nextStatus === "DELIVERED") {
+    const storedOtp = String(row.delivery_otp);
+    if (params.otpInput) {
+      if (!safeEqualString(params.otpInput.trim(), storedOtp)) {
+        recordAuditLog({
+          userId: params.actor.id,
+          action: "DELIVERY_OTP_MISMATCH",
+          resourceType: "order",
+          resourceId: params.orderId,
+          ipAddress: params.ipAddress,
+          status: "denied",
+          detail: "Invalid 4-digit delivery OTP presented during PoD completion.",
+        });
+        return {
+          order: null as unknown as OrderRecord,
+          error: "Invalid 4-digit delivery OTP. Ask customer for their live PIN.",
+          statusCode: 422,
+        };
+      }
+      otpVerified = true;
+    } else if (params.actor.role === "courier" && String(row.drop_zone_type) === "hand_off") {
+      return {
+        order: null as unknown as OrderRecord,
+        error: "Hand-off delivery requires 4-digit customer OTP verification.",
+        statusCode: 422,
+      };
+    } else {
+      otpVerified = true;
+    }
+  }
+
+  const meta = STAGE_META[nextStatus as Exclude<OrderStatus, "CANCELLED">];
+  const lastEv = db
+    .prepare(
+      `SELECT seq, event_hash FROM order_evidence_events WHERE order_id = ? ORDER BY seq DESC LIMIT 1`
+    )
+    .get(params.orderId);
+  const nextSeq = lastEv ? Number(lastEv.seq) + 1 : 1;
+  const prevHash = lastEv
+    ? String(lastEv.event_hash)
+    : "GENESIS_00000000000000000000000000000000";
+
+  const targetTempC = Number(row.target_temp_c);
+  const jitter = targetTempC > 30 ? -0.4 - (nextSeq % 3) * 0.25 : 0.1 + (nextSeq % 2) * 0.1;
+  const newTempC = Number((targetTempC + jitter).toFixed(1));
+  const tiltDeg =
+    nextStatus === "IN_TRANSIT" || nextStatus === "PICKED_UP"
+      ? Number((1.1 + (nextSeq % 4) * 0.35).toFixed(2))
+      : Number((0.2 + (nextSeq % 2) * 0.15).toFixed(2));
+
+  const nowIso = new Date().toISOString();
+  const actorName = params.actorLabelOverride || params.actor.name;
+  const actorRole = params.actorLabelOverride ? "dispatch_simulator" : params.actor.role;
+
+  // Assign courier on pickup if unassigned
+  let courierId = row.courier_id ? String(row.courier_id) : null;
+  if (
+    !courierId &&
+    ["PICKED_UP", "IN_TRANSIT", "ARRIVING", "DELIVERED"].includes(nextStatus)
+  ) {
+    courierId = params.actor.role === "courier" ? params.actor.id : "usr-courier-1";
+  }
+
+  const podSummary: PodSummary | null =
+    nextStatus === "DELIVERED"
+      ? {
+          dropZoneType: String(row.drop_zone_type) as DropZoneType,
+          parcelDimensionsCm: [32, 24, 15],
+          placementOffsetMeters: [0.28, -0.14],
+          lidarConfidencePct: 99.6,
+          courierNote:
+            params.courierNote?.trim() ||
+            `Placed upright at ${String(row.drop_zone_type).replace("_", " ")} zone; seal ${String(row.seal_code)} verified intact.`,
+          snapshotCode: `POD-3D-${params.orderId.slice(-4)}-${crypto.randomBytes(2).toString("hex").toUpperCase()}`,
+          capturedAt: nowIso,
+        }
+      : null;
+
+  const eventHash = computeEvidenceHash({
+    orderId: params.orderId,
+    seq: nextSeq,
+    stage: nextStatus,
+    title: meta.title,
+    actorRole,
+    tempC: newTempC,
+    tiltDeg,
+    sealStatus: meta.sealStatus,
+    evidenceType: meta.evidenceType,
+    createdAt: nowIso,
+    prevHash,
+  });
+
+  // Compute interpolated geo-coordinates along route
+  const routeFrac =
+    ["PLACED", "CONFIRMED", "PREPARING", "QUALITY_SEALED"].includes(nextStatus)
+      ? 0
+      : nextStatus === "PICKED_UP"
+        ? 0.22
+        : nextStatus === "IN_TRANSIT"
+          ? 0.66
+          : nextStatus === "ARRIVING"
+            ? 0.92
+            : 1.0;
+
+  const kLat = Number(row.kitchen_lat);
+  const kLng = Number(row.kitchen_lng);
+  const dLat = Number(row.delivery_lat);
+  const dLng = Number(row.delivery_lng);
+  const curLat = Number((kLat + (dLat - kLat) * routeFrac).toFixed(6));
+  const curLng = Number((kLng + (dLng - kLng) * routeFrac).toFixed(6));
+
+  const lastTel = db
+    .prepare(
+      `SELECT seq FROM order_telemetry_points WHERE order_id = ? ORDER BY seq DESC LIMIT 1`
+    )
+    .get(params.orderId);
+  const nextTelSeq = lastTel ? Number(lastTel.seq) + 1 : 1;
+
+  db.exec("BEGIN");
+  try {
+    db.prepare(
+      `UPDATE orders SET
+        status = ?,
+        courier_id = ?,
+        current_temp_c = ?,
+        progress_pct = ?,
+        estimated_minutes_left = ?,
+        otp_verified = ?,
+        pod_summary = COALESCE(?, pod_summary),
+        updated_at = ?,
+        delivered_at = COALESCE(?, delivered_at)
+       WHERE id = ?`
+    ).run(
+      nextStatus,
+      courierId,
+      newTempC,
+      meta.progressPct,
+      meta.etaMinLeft,
+      otpVerified ? 1 : 0,
+      podSummary ? JSON.stringify(podSummary) : null,
+      nowIso,
+      nextStatus === "DELIVERED" ? nowIso : null,
+      params.orderId
+    );
+
+    db.prepare(
+      `INSERT INTO order_evidence_events (
+        id, order_id, seq, stage, title, detail, actor_role, actor_name,
+        temp_c, tilt_deg, seal_status, evidence_type, metadata_json, prev_hash, event_hash, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      `ev-${params.orderId}-${nextSeq}`,
+      params.orderId,
+      nextSeq,
+      nextStatus,
+      meta.title,
+      podSummary ? podSummary.courierNote : meta.detail,
+      actorRole,
+      actorName,
+      newTempC,
+      tiltDeg,
+      meta.sealStatus,
+      meta.evidenceType,
+      JSON.stringify(
+        podSummary || {
+          sealCode: String(row.seal_code),
+          routeProgressPct: meta.progressPct,
+          speedKmh: meta.speedKmh,
+        }
+      ),
+      prevHash,
+      eventHash,
+      nowIso
+    );
+
+    db.prepare(
+      `INSERT INTO order_telemetry_points (
+        id, order_id, seq, progress_pct, lat, lng, altitude_m, speed_kmh,
+        temp_c, humidity_pct, tilt_deg, g_force, recorded_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      `tel-${params.orderId}-${nextTelSeq}`,
+      params.orderId,
+      nextTelSeq,
+      Math.round(routeFrac * 100),
+      curLat,
+      curLng,
+      Number((10.5 + (nextTelSeq % 4) * 1.4).toFixed(1)),
+      meta.speedKmh,
+      newTempC,
+      43.0,
+      tiltDeg,
+      Number((1.01 + tiltDeg * 0.03).toFixed(2)),
+      nowIso
+    );
+
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+
+  recordAuditLog({
+    userId: params.actor.id,
+    action: `ORDER_STAGE_${nextStatus}`,
+    resourceType: "order",
+    resourceId: params.orderId,
+    ipAddress: params.ipAddress,
+    status: "success",
+    detail: `Transitioned ${params.orderId} from ${currentStatus} -> ${nextStatus} (${newTempC}°C)`,
+  });
+
+  // Return hydrated view for actor (or full customer view if admin/owner)
+  const updated = getOrderByIdForViewer(params.orderId, params.actor).order!;
+  emitOrderUpdate(params.orderId, updated);
+  return { order: updated };
+}
+
+export function cancelOrderForUser(
+  orderId: string,
+  user: PublicUser,
+  ipAddress: string
+): { order?: OrderRecord; error?: string; statusCode?: number } {
+  const db = getDb();
+  const row = db.prepare(`SELECT * FROM orders WHERE id = ?`).get(orderId);
+  if (!row) return { error: "Order not found", statusCode: 404 };
+  if (user.role === "customer" && String(row.customer_id) !== user.id) {
+    return { error: "Forbidden", statusCode: 403 };
+  }
+  const status = String(row.status) as OrderStatus;
+  if (!["PLACED", "CONFIRMED", "PREPARING", "QUALITY_SEALED"].includes(status)) {
+    return {
+      error: "Order is already with courier and cannot be self-cancelled. Please escalate to Human Support.",
+      statusCode: 409,
+    };
+  }
+  const nowIso = new Date().toISOString();
+  db.prepare(
+    `UPDATE orders SET status = 'CANCELLED', payment_status = 'refunded_void', estimated_minutes_left = 0, updated_at = ? WHERE id = ?`
+  ).run(nowIso, orderId);
+
+  recordAuditLog({
+    userId: user.id,
+    action: "ORDER_CANCELLED",
+    resourceType: "order",
+    resourceId: orderId,
+    ipAddress,
+    status: "success",
+    detail: `Cancelled order ${orderId} from stage ${status} with automatic refund initiation.`,
+  });
+
+  const updated = getOrderByIdForViewer(orderId, user).order!;
+  emitOrderUpdate(orderId, updated);
+  return { order: updated };
+}
+
+export function rateOrderForCustomer(
+  orderId: string,
+  user: PublicUser,
+  rating: number,
+  comment: string
+): { order?: OrderRecord; error?: string; statusCode?: number } {
+  const db = getDb();
+  const row = db.prepare(`SELECT * FROM orders WHERE id = ?`).get(orderId);
+  if (!row) return { error: "Order not found", statusCode: 404 };
+  if (String(row.customer_id) !== user.id && user.role !== "admin") {
+    return { error: "Forbidden", statusCode: 403 };
+  }
+  if (String(row.status) !== "DELIVERED") {
+    return { error: "Only delivered orders can be rated.", statusCode: 422 };
+  }
+  db.prepare(
+    `UPDATE orders SET rating = ?, review_comment = ?, updated_at = ? WHERE id = ?`
+  ).run(rating, comment, new Date().toISOString(), orderId);
+  const updated = getOrderByIdForViewer(orderId, user).order!;
+  emitOrderUpdate(orderId, updated);
+  return { order: updated };
+}
+
+// ---------------- CHAT & HUMAN SUPPORT QUERIES ----------------
+
+export function mapChatMessageRow(row: Record<string, unknown>): ChatMessageRecord {
+  return {
+    id: String(row.id),
+    threadId: String(row.thread_id),
+    senderType: String(row.sender_type) as ChatMessageRecord["senderType"],
+    senderId: row.sender_id ? String(row.sender_id) : null,
+    senderName: String(row.sender_name),
+    content: String(row.content),
+    attachments: parseJson<ChatAttachment[]>(row.attachments_json, []),
+    isInternalNote: Boolean(row.is_internal_note),
+    createdAt: String(row.created_at),
+  };
+}
+
+export function listChatThreadsForViewer(viewer: PublicUser): ChatThreadRecord[] {
+  const db = getDb();
+  const isStaff = viewer.role === "support_agent" || viewer.role === "admin";
+  const sql = isStaff
+    ? `SELECT t.*, c.name AS customer_name, c.email AS customer_email, a.name AS assigned_agent_name
+       FROM chat_threads t
+       JOIN users c ON c.id = t.customer_id
+       LEFT JOIN users a ON a.id = t.assigned_agent_id
+       ORDER BY t.updated_at DESC`
+    : `SELECT t.*, c.name AS customer_name, c.email AS customer_email, a.name AS assigned_agent_name
+       FROM chat_threads t
+       JOIN users c ON c.id = t.customer_id
+       LEFT JOIN users a ON a.id = t.assigned_agent_id
+       WHERE t.customer_id = ?
+       ORDER BY t.updated_at DESC`;
+
+  const rows = isStaff ? db.prepare(sql).all() : db.prepare(sql).all(viewer.id);
+
+  return rows.map((r) => {
+    const threadId = String(r.id);
+    const msgSql = isStaff
+      ? `SELECT * FROM chat_messages WHERE thread_id = ? ORDER BY created_at ASC`
+      : `SELECT * FROM chat_messages WHERE thread_id = ? AND is_internal_note = 0 ORDER BY created_at ASC`;
+    const messages = db.prepare(msgSql).all(threadId).map(mapChatMessageRow);
+    return {
+      id: threadId,
+      customerId: String(r.customer_id),
+      customerName: String(r.customer_name),
+      customerEmail: String(r.customer_email),
+      orderId: r.order_id ? String(r.order_id) : null,
+      channel: String(r.channel) as ChatChannel,
+      status: String(r.status) as ChatThreadRecord["status"],
+      priority: String(r.priority) as ChatThreadRecord["priority"],
+      assignedAgentId: r.assigned_agent_id ? String(r.assigned_agent_id) : null,
+      assignedAgentName: r.assigned_agent_name ? String(r.assigned_agent_name) : null,
+      subject: String(r.subject),
+      handoffSummary: r.handoff_summary ? String(r.handoff_summary) : null,
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+      messages,
+    };
+  });
+}
+
+export function getChatThreadById(
+  threadId: string,
+  viewer: PublicUser
+): { thread: ChatThreadRecord | null; forbidden: boolean } {
+  const db = getDb();
+  const isStaff = viewer.role === "support_agent" || viewer.role === "admin";
+  const row = db
+    .prepare(
+      `SELECT t.*, c.name AS customer_name, c.email AS customer_email, a.name AS assigned_agent_name
+       FROM chat_threads t
+       JOIN users c ON c.id = t.customer_id
+       LEFT JOIN users a ON a.id = t.assigned_agent_id
+       WHERE t.id = ?`
+    )
+    .get(threadId);
+  if (!row) return { thread: null, forbidden: false };
+  if (!isStaff && String(row.customer_id) !== viewer.id) {
+    return { thread: null, forbidden: true };
+  }
+
+  const msgSql = isStaff
+    ? `SELECT * FROM chat_messages WHERE thread_id = ? ORDER BY created_at ASC`
+    : `SELECT * FROM chat_messages WHERE thread_id = ? AND is_internal_note = 0 ORDER BY created_at ASC`;
+  const messages = db.prepare(msgSql).all(threadId).map(mapChatMessageRow);
+
+  return {
+    forbidden: false,
+    thread: {
+      id: String(row.id),
+      customerId: String(row.customer_id),
+      customerName: String(row.customer_name),
+      customerEmail: String(row.customer_email),
+      orderId: row.order_id ? String(row.order_id) : null,
+      channel: String(row.channel) as ChatChannel,
+      status: String(row.status) as ChatThreadRecord["status"],
+      priority: String(row.priority) as ChatThreadRecord["priority"],
+      assignedAgentId: row.assigned_agent_id ? String(row.assigned_agent_id) : null,
+      assignedAgentName: row.assigned_agent_name ? String(row.assigned_agent_name) : null,
+      subject: String(row.subject),
+      handoffSummary: row.handoff_summary ? String(row.handoff_summary) : null,
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+      messages,
+    },
+  };
+}
+
+export function appendChatMessage(params: {
+  threadId: string;
+  senderType: ChatMessageRecord["senderType"];
+  senderId: string | null;
+  senderName: string;
+  content: string;
+  attachments?: ChatAttachment[];
+  isInternalNote?: boolean;
+}): ChatMessageRecord {
+  const db = getDb();
+  const id = `msg-${crypto.randomUUID().slice(0, 10)}`;
+  const nowIso = new Date().toISOString();
+  const attachments = params.attachments || [];
+  const isInternal = params.isInternalNote ? 1 : 0;
+
+  db.prepare(
+    `INSERT INTO chat_messages (
+      id, thread_id, sender_type, sender_id, sender_name, content,
+      attachments_json, is_internal_note, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    id,
+    params.threadId,
+    params.senderType,
+    params.senderId,
+    params.senderName,
+    params.content,
+    JSON.stringify(attachments),
+    isInternal,
+    nowIso
+  );
+
+  db.prepare(`UPDATE chat_threads SET updated_at = ? WHERE id = ?`).run(
+    nowIso,
+    params.threadId
+  );
+
+  const msg: ChatMessageRecord = {
+    id,
+    threadId: params.threadId,
+    senderType: params.senderType,
+    senderId: params.senderId,
+    senderName: params.senderName,
+    content: params.content,
+    attachments,
+    isInternalNote: Boolean(isInternal),
+    createdAt: nowIso,
+  };
+  return msg;
+}
+
+export function listAuditLogsForViewer(viewer: PublicUser): AuditLogRecord[] {
+  const db = getDb();
+  const rows =
+    viewer.role === "admin"
+      ? db.prepare(`SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 80`).all()
+      : db
+          .prepare(`SELECT * FROM audit_logs WHERE user_id = ? ORDER BY created_at DESC LIMIT 50`)
+          .all(viewer.id);
+
+  return rows.map((r) => ({
+    id: String(r.id),
+    userId: r.user_id ? String(r.user_id) : null,
+    action: String(r.action),
+    resourceType: String(r.resource_type),
+    resourceId: r.resource_id ? String(r.resource_id) : null,
+    ipAddress: r.ip_address ? String(r.ip_address) : null,
+    status: String(r.status),
+    detail: r.detail ? String(r.detail) : null,
+    createdAt: String(r.created_at),
+  }));
+}

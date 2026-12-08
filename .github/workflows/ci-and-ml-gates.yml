@@ -1,0 +1,50 @@
+name: CORSO CI, ML Promotion Gates & Lighthouse
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  ml-gates:
+    name: Train & Verify 6 scikit-learn ML Gates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install --upgrade pip scikit-learn numpy
+      - run: python ml/train_and_gate.py
+
+  lint-test-build:
+    name: Lint, Security/ML Unit Tests & Production Build
+    runs-on: ubuntu-latest
+    needs: ml-gates
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run lint
+      - run: npx tsx --test tests/security-and-domain.test.ts
+      - run: npm run build
+
+  lighthouse:
+    name: Lighthouse Web Vitals & SEO Gate
+    runs-on: ubuntu-latest
+    needs: lint-test-build
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run build
+      - uses: treosh/lighthouse-ci-action@v12
+        with:
+          configPath: ./lighthouserc.cjs

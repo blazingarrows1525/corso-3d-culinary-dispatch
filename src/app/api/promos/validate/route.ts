@@ -1,0 +1,47 @@
+import { z } from "zod";
+import { calculateDiscountCents, getPromoByCode } from "@/lib/queries";
+
+const ValidateSchema = z.object({
+  code: z.string().min(2).max(32),
+  subtotalCents: z.number().int().min(0),
+  deliveryFeeCents: z.number().int().min(0).default(299),
+});
+
+export async function POST(request: Request) {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+  const parsed = ValidateSchema.safeParse(body);
+  if (!parsed.success) {
+    return Response.json({ error: "Invalid promo request" }, { status: 422 });
+  }
+
+  const promo = getPromoByCode(parsed.data.code);
+  if (!promo) {
+    return Response.json({ valid: false, error: "Promo code not found or expired." }, { status: 404 });
+  }
+  if (parsed.data.subtotalCents < promo.minSubtotalCents) {
+    return Response.json(
+      {
+        valid: false,
+        error: `Minimum subtotal of $${(promo.minSubtotalCents / 100).toFixed(2)} required for ${promo.code}.`,
+      },
+      { status: 422 }
+    );
+  }
+
+  const res = calculateDiscountCents(
+    promo.code,
+    parsed.data.subtotalCents,
+    parsed.data.deliveryFeeCents
+  );
+  return Response.json({
+    valid: true,
+    code: res.promoCode,
+    discountCents: res.discountCents,
+    description: res.description,
+  });
+}

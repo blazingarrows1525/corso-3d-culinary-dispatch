@@ -1,0 +1,77 @@
+import { z } from "zod";
+import { getClientIp, requireAuth } from "@/lib/auth";
+import {
+  cancelOrderForUser,
+  getOrderByIdForViewer,
+  rateOrderForCustomer,
+} from "@/lib/queries";
+import { sanitizeText } from "@/lib/security";
+
+const RateSchema = z.object({
+  rating: z.number().int().min(1).max(5),
+  reviewComment: z.string().max(400).default(""),
+});
+
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const auth = await requireAuth(request);
+  if (!auth.ok) return auth.response;
+
+  const { id } = await context.params;
+  const { order, forbidden } = getOrderByIdForViewer(id, auth.user);
+  if (forbidden) {
+    return Response.json({ error: "Access denied to this order" }, { status: 403 });
+  }
+  if (!order) {
+    return Response.json({ error: "Order not found" }, { status: 404 });
+  }
+  return Response.json({ order });
+}
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const auth = await requireAuth(request, ["customer", "admin"]);
+  if (!auth.ok) return auth.response;
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+  const parsed = RateSchema.safeParse(body);
+  if (!parsed.success) {
+    return Response.json({ error: "Invalid rating input" }, { status: 422 });
+  }
+
+  const { id } = await context.params;
+  const res = rateOrderForCustomer(
+    id,
+    auth.user,
+    parsed.data.rating,
+    sanitizeText(parsed.data.reviewComment, 400)
+  );
+  if (res.error) {
+    return Response.json({ error: res.error }, { status: res.statusCode || 400 });
+  }
+  return Response.json({ order: res.order });
+}
+
+export async function DELETE(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const auth = await requireAuth(request, ["customer", "admin"]);
+  if (!auth.ok) return auth.response;
+
+  const { id } = await context.params;
+  const res = cancelOrderForUser(id, auth.user, getClientIp(request));
+  if (res.error) {
+    return Response.json({ error: res.error }, { status: res.statusCode || 400 });
+  }
+  return Response.json({ order: res.order });
+}
