@@ -602,7 +602,7 @@ export function StoryCanvas({
       sunLight.intensity = 2.1 * (1 - smoothstep(4, -4, elevDeg));
       moonLight.intensity = 0.55 * night;
       hemi.intensity = 0.9 - 0.62 * night;
-      renderer!.toneMappingExposure = 0.55 - 0.12 * night;
+      renderer!.toneMappingExposure = 0.46 - 0.06 * night;
       starMat.opacity = smoothstep(0.45, 0.9, night);
       if (night < 0.5) fogColor.copy(fogDay).lerp(fogDusk, night * 2);
       else fogColor.copy(fogDusk).lerp(fogNight, (night - 0.5) * 2);
