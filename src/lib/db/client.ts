@@ -485,9 +485,15 @@ export async function getDb(): Promise<DbClient> {
   const sqliteClient = new SqliteDbClient(raw);
   await runMigrations(sqliteClient);
 
-  if (dbPath === ":memory:") {
-    const { seedDatabase } = await import("../seed");
-    await seedDatabase(sqliteClient);
+  // Without Postgres (tests, or a deployment missing DATABASE_URL) the SQLite
+  // fallback self-seeds so the app degrades to demo data, never an empty site.
+  // seedDatabase() is idempotent: it returns early once restaurants exist.
+  const { seedDatabase } = await import("../seed");
+  await seedDatabase(sqliteClient);
+  if (process.env.VERCEL) {
+    console.warn(
+      "[corso] DATABASE_URL is not set: using per-instance SQLite demo data. Data will not persist across instances."
+    );
   }
 
   g.__corsoDbClient = sqliteClient;
