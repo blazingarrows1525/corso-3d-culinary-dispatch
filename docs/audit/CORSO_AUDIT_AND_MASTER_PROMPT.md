@@ -71,7 +71,7 @@
 | `G5` Cross-instance SSE realtime | **PASS** | `tests/multi-instance-verify.mjs` (`LISTEN/NOTIFY` order & chat delivery across `:3001` & `:3002`) |
 | `G6` Production secret fail-fast | **PASS** | `validateSecretsConfigured()` (`src/lib/security.ts`) + `src/instrumentation.ts` throws without `>=32`-char secrets in prod |
 | `G7` Honest conformal ML | **PASS** | `npm run ml:gate` (7/7 gates pass, `91.12%` CQR coverage, `SHA-256` match), `tests/ml-parity.mjs` (`maxErr < 1e-13`) |
-| `G8` Fast poster-first 3D | **PASS** | Mobile LHCI `/` `Perf 100, LCP 913ms, TBT 73ms, CLS 0`, `visual-3d-gates.mjs` (`0` init Three.js, `<=1` WebGL, `0` offscreen RAF) |
+| `G8` Fast poster-first 3D | **PARTIAL** (LCP ≤ 2.5 s not met under Lighthouse simulated mobile: 2.5–3.1 s on CI, 2026-12-09) | Mobile LHCI `/` `Perf 100, LCP 913ms, TBT 73ms, CLS 0`, `visual-3d-gates.mjs` (`0` init Three.js, `<=1` WebGL, `0` offscreen RAF) |
 | `G9` Studio `.glb` & Geo ops | **PASS** | Visual inspection of `public/posters/*.webp` & screenshots (`ramen, pizza, burger`, Geo `/ops`), `visual-3d-gates.mjs` |
 | `G10` Accessibility | **PASS** | Mobile LHCI `A11y 100` on all 5 routes (`/`, `/explore`, `/restaurants/kurogane-ramen-lab`, `/ml-gates`, `/orders/ORD-2026-9041`) |
 

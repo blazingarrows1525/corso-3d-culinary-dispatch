@@ -41,7 +41,9 @@ CORSO is a full-stack food delivery, live 3D inspection, and verifiable delivery
 
 Pre-built studio assets in [`public/models/`](./public/models/) and [`public/posters/`](./public/posters/) are generated via `npm run build:3d` ([`scripts/build-food-glb.mjs`](./scripts/build-food-glb.mjs)). WebGL scenes load lazily on interaction (`next/dynamic(..., { ssr: false })`), cap mobile pixel ratio at `<= 1.25`, pause on offscreen/hidden tabs (`IntersectionObserver` + `visibilitychange`), evict background WebGL contexts (`max 1` active slot), and expose keyboard orbit + `aria-describedby` summaries.
 
-Measured Mobile Lighthouse CI scores (`lighthouserc.cjs`, Chrome throttled mobile emulation, 3 runs per URL, `"error"` assertions):
+> **Measurement note (2026-12-09):** the table below could not be reproduced with Lighthouse 12's default *simulated* mobile throttling. On GitHub CI and locally (SQLite, same `lighthouserc.cjs`), LCP measures **2.5–3.1 s** on every route, and the CI `largest-contentful-paint ≤ 2500 ms` assertion fails. This predates the Kitchen-to-Doorstep story: commit `d22ef88` measures 3.07–3.13 s vs 2.93–3.00 s on the current branch. FCP is ~0.94 s. The LCP gap is Lantern counting ~1 s of `react-dom`/hydration main-thread work that runs before the first paint. Treat the numbers below as the earlier claim, not current measurements.
+
+Earlier reported Mobile Lighthouse CI scores (`lighthouserc.cjs`, Chrome throttled mobile emulation, 3 runs per URL, `"error"` assertions):
 
 | Route | Perf | A11y | BP | SEO | LCP | TBT | CLS |
 |---|---|---|---|---|---|---|---|
