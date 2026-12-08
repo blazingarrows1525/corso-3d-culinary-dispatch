@@ -13,7 +13,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const restaurant = getRestaurantBySlug(slug);
+  const restaurant = await getRestaurantBySlug(slug);
   if (!restaurant) {
     return buildMetadata({ title: "Kitchen Not Found", noindex: true });
   }
@@ -30,11 +30,11 @@ export default async function RestaurantPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const restaurant = getRestaurantBySlug(slug);
+  const restaurant = await getRestaurantBySlug(slug);
   if (!restaurant) {
     notFound();
   }
-  const menuItems = listMenuItems({ restaurantId: restaurant.id });
+  const menuItems = await listMenuItems({ restaurantId: restaurant.id });
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <>

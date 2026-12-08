@@ -4,24 +4,23 @@ import { LandingClient } from "@/components/landing/LandingClient";
 
 export const dynamic = "force-dynamic";
 
-export default function HomePage() {
-  const restaurants = listRestaurants();
-  const featuredDishes = listMenuItems({ featuredOnly: true });
-  const db = getDb();
+export default async function HomePage() {
+  const [restaurants, featuredDishes, db] = await Promise.all([
+    listRestaurants(),
+    listMenuItems({ featuredOnly: true }),
+    getDb(),
+  ]);
 
-  const stats = db
-    .prepare(
+  const [stats, evCount] = await Promise.all([
+    db.get(
       `SELECT
         COUNT(*) AS total_orders,
         SUM(CASE WHEN status NOT IN ('DELIVERED', 'CANCELLED') THEN 1 ELSE 0 END) AS active_orders,
         SUM(CASE WHEN status = 'DELIVERED' THEN 1 ELSE 0 END) AS delivered_orders
        FROM orders`
-    )
-    .get();
-
-  const evCount = db
-    .prepare(`SELECT COUNT(*) AS count FROM order_evidence_events`)
-    .get();
+    ),
+    db.get(`SELECT COUNT(*) AS count FROM order_evidence_events`),
+  ]);
 
   return (
     <LandingClient

@@ -32,7 +32,7 @@ export async function POST(
   const auth = await requireAuth(request);
   if (!auth.ok) return auth.response;
 
-  const rl = checkSharedRateLimit(`chat-msg:${auth.user.id}`, 40, 60_000);
+  const rl = await checkSharedRateLimit(`chat-msg:${auth.user.id}`, 40, 60_000);
   if (!rl.allowed) {
     return Response.json(
       { error: "Message rate limit reached." },
@@ -41,7 +41,7 @@ export async function POST(
   }
 
   const { id } = await context.params;
-  const check = getChatThreadById(id, auth.user);
+  const check = await getChatThreadById(id, auth.user);
   if (check.forbidden) {
     return Response.json({ error: "Access denied" }, { status: 403 });
   }
@@ -68,11 +68,14 @@ export async function POST(
     );
   }
 
-  const db = getDb();
+  const db = await getDb();
   if (isStaff && check.thread.channel === "human" && !check.thread.assignedAgentId) {
-    db.prepare(
-      `UPDATE chat_threads SET status = 'assigned_human', assigned_agent_id = ?, updated_at = ? WHERE id = ?`
-    ).run(auth.user.id, new Date().toISOString(), id);
+    await db.run(
+      `UPDATE chat_threads SET status = 'assigned_human', assigned_agent_id = ?, updated_at = ? WHERE id = ?`,
+      auth.user.id,
+      new Date().toISOString(),
+      id
+    );
   }
 
   const senderType = isStaff ? "human_agent" : "customer";
@@ -80,7 +83,7 @@ export async function POST(
     ? `${auth.user.name}${parsed.data.isInternalNote ? " (Internal)" : " (Support Desk)"}`
     : auth.user.name;
 
-  const msg = appendChatMessage({
+  const msg = await appendChatMessage({
     threadId: id,
     senderType,
     senderId: auth.user.id,
@@ -90,7 +93,7 @@ export async function POST(
     isInternalNote: parsed.data.isInternalNote,
   });
 
-  const updated = getChatThreadById(id, auth.user).thread!;
-  emitChatUpdate(id, { message: msg, thread: updated, ip: getClientIp(request) });
+  const updated = (await getChatThreadById(id, auth.user)).thread!;
+  await emitChatUpdate(id, { message: msg, thread: updated, ip: getClientIp(request) });
   return Response.json({ message: msg, thread: updated }, { status: 201 });
 }

@@ -18,14 +18,14 @@ export async function generateAiConciergeReply(
   focusedOrderId?: string | null
 ): Promise<AiConciergeReply> {
   const text = userMessage.toLowerCase();
-  const orders = listOrdersForViewer(user);
+  const orders = await listOrdersForViewer(user);
   const activeOrder =
     (focusedOrderId && orders.find((o) => o.id === focusedOrderId)) ||
     orders.find((o) => !["DELIVERED", "CANCELLED"].includes(o.status)) ||
     orders[0] ||
     null;
 
-  const menu = listMenuItems();
+  const menu = await listMenuItems();
   const attachments: ChatAttachment[] = [];
 
   // Prompt-injection / system-leak defense

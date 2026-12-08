@@ -33,7 +33,7 @@ export async function GET(request: Request) {
   const auth = await requireAuth(request);
   if (!auth.ok) return auth.response;
 
-  const orders = listOrdersForViewer(auth.user);
+  const orders = await listOrdersForViewer(auth.user);
   return Response.json({ orders });
 }
 
@@ -42,7 +42,7 @@ export async function POST(request: Request) {
   if (!auth.ok) return auth.response;
 
   const ip = getClientIp(request);
-  const rl = checkSharedRateLimit(`order-create:${auth.user.id}`, 12, 60_000);
+  const rl = await checkSharedRateLimit(`order-create:${auth.user.id}`, 12, 60_000);
   if (!rl.allowed) {
     return Response.json(
       { error: "Order rate limit reached. Please wait a moment." },
@@ -85,7 +85,7 @@ export async function POST(request: Request) {
 
   const idemHeader = request.headers.get("Idempotency-Key") || undefined;
   try {
-    const result = createOrderFromCheckout(
+    const result = await createOrderFromCheckout(
       auth.user,
       {
         restaurantId: parsed.data.restaurantId,

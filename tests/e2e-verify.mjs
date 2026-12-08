@@ -197,9 +197,9 @@ async function runBrowserE2E() {
     await page.waitForLoadState("networkidle");
     await checkOverflow(page, "Checkout Desktop 1440px");
     const demoBtn = page.getByRole("button", { name: /1-Click Demo Customer/i });
-    await demoBtn.waitFor({ state: "visible", timeout: 8000 });
+    await demoBtn.waitFor({ state: "visible", timeout: 10000 });
     await demoBtn.click();
-    await demoBtn.waitFor({ state: "detached", timeout: 8000 });
+    await demoBtn.waitFor({ state: "detached", timeout: 15000 });
     await page.getByPlaceholder(/Promo/i).fill("CORSO3D");
     await page.getByRole("button", { name: "Apply", exact: true }).click();
     await page.waitForTimeout(500);
@@ -240,15 +240,26 @@ async function runBrowserE2E() {
     // 5. Dual AI + Human Support Chat
     await page.goto(`${BASE_URL}/support`, { waitUntil: "networkidle" });
     await checkOverflow(page, "Support Hub Desktop 1440px");
-    await page.getByRole("button", { name: "Where is my order & temp?" }).click();
-    await page.waitForTimeout(900);
-    await page.getByRole("button", { name: /Escalate to Human/i }).first().click();
-    await page.waitForTimeout(700);
-    await page.getByPlaceholder(/Message human specialist/i).fill("Can Marco confirm the marble pillar shelf?");
-    await page.getByRole("button", { name: "Send message" }).click();
-    await page.waitForTimeout(600);
-    await page.getByRole("button", { name: /Simulate Agent Reply/i }).click();
-    await page.waitForTimeout(600);
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes("/api/chat/ai") && r.status() === 200),
+      page.getByRole("button", { name: "Where is my order & temp?" }).click(),
+    ]);
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes("/api/chat/threads/") && r.status() === 201),
+      page.getByRole("button", { name: /Escalate to Human/i }).first().click(),
+    ]);
+    const humanInput = page.getByPlaceholder(/Message human specialist/i);
+    await humanInput.waitFor({ state: "visible", timeout: 10000 });
+    await humanInput.fill("Can Marco confirm the marble pillar shelf?");
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes("/messages") && r.status() === 201),
+      page.getByRole("button", { name: "Send message" }).click(),
+    ]);
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes("/api/chat/threads/") && r.status() === 200),
+      page.getByRole("button", { name: /Simulate Agent Reply/i }).click(),
+    ]);
+    await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(SHOT_DIR, "07-support-dual-chat.png") });
 
     // 6. Agent Console RBAC wall (no 1-click admin/agent backdoor) + Ops Sandbox Courier (/ops) + Security (/security)

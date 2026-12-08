@@ -16,7 +16,7 @@ export async function POST(
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  const check = getOrderByIdForViewer(id, auth.user);
+  const check = await getOrderByIdForViewer(id, auth.user);
   if (check.forbidden) {
     return Response.json({ error: "Access denied" }, { status: 403 });
   }
@@ -49,7 +49,7 @@ export async function POST(
     return Response.json({ error: "Invalid simulation payload" }, { status: 422 });
   }
 
-  const res = advanceOrderStage({
+  const res = await advanceOrderStage({
     orderId: id,
     actor: auth.user,
     otpInput: parsed.data.otpInput,

@@ -96,26 +96,26 @@ export function mapMenuItemRow(row: Record<string, unknown>): MenuItem {
   };
 }
 
-export function listRestaurants(): Restaurant[] {
-  const db = getDb();
-  const rows = db.prepare(`SELECT * FROM restaurants ORDER BY rating DESC`).all();
+export async function listRestaurants(): Promise<Restaurant[]> {
+  const db = await getDb();
+  const rows = await db.all(`SELECT * FROM restaurants ORDER BY rating DESC`);
   return rows.map(mapRestaurantRow);
 }
 
-export function getRestaurantBySlug(slug: string): Restaurant | null {
-  const db = getDb();
-  const row = db.prepare(`SELECT * FROM restaurants WHERE slug = ?`).get(slug);
+export async function getRestaurantBySlug(slug: string): Promise<Restaurant | null> {
+  const db = await getDb();
+  const row = await db.get(`SELECT * FROM restaurants WHERE slug = ?`, slug);
   return row ? mapRestaurantRow(row) : null;
 }
 
-export function listMenuItems(filters?: {
+export async function listMenuItems(filters?: {
   restaurantId?: string;
   search?: string;
   tag?: string;
   model3dType?: string;
   featuredOnly?: boolean;
-}): MenuItem[] {
-  const db = getDb();
+}): Promise<MenuItem[]> {
+  const db = await getDb();
   const clauses: string[] = ["m.is_available = 1"];
   const params: Array<string | number> = [];
 
@@ -143,7 +143,7 @@ export function listMenuItems(filters?: {
     WHERE ${clauses.join(" AND ")}
     ORDER BY m.is_featured DESC, m.name ASC
   `;
-  const rows = db.prepare(sql).all(...params);
+  const rows = await db.all(sql, ...params);
   let items = rows.map(mapMenuItemRow);
   if (filters?.tag) {
     const needle = filters.tag.toLowerCase();
@@ -154,11 +154,12 @@ export function listMenuItems(filters?: {
   return items;
 }
 
-export function getPromoByCode(code: string) {
-  const db = getDb();
-  const row = db
-    .prepare(`SELECT * FROM promo_codes WHERE UPPER(code) = UPPER(?) AND active = 1`)
-    .get(code.trim());
+export async function getPromoByCode(code: string) {
+  const db = await getDb();
+  const row = await db.get(
+    `SELECT * FROM promo_codes WHERE UPPER(code) = UPPER(?) AND active = 1`,
+    code.trim()
+  );
   if (!row) return null;
   return {
     code: String(row.code),
@@ -169,15 +170,15 @@ export function getPromoByCode(code: string) {
   };
 }
 
-export function calculateDiscountCents(
+export async function calculateDiscountCents(
   promoCode: string | null | undefined,
   subtotalCents: number,
   deliveryFeeCents: number
-): { promoCode: string | null; discountCents: number; description: string | null } {
+): Promise<{ promoCode: string | null; discountCents: number; description: string | null }> {
   if (!promoCode || !promoCode.trim()) {
     return { promoCode: null, discountCents: 0, description: null };
   }
-  const promo = getPromoByCode(promoCode);
+  const promo = await getPromoByCode(promoCode);
   if (!promo || subtotalCents < promo.minSubtotalCents) {
     return { promoCode: null, discountCents: 0, description: null };
   }
@@ -192,16 +193,18 @@ export function calculateDiscountCents(
   return { promoCode: promo.code, discountCents, description: promo.description };
 }
 
-function hydrateOrderRow(
+async function hydrateOrderRow(
   row: Record<string, unknown>,
   viewer: PublicUser
-): OrderRecord {
-  const db = getDb();
+): Promise<OrderRecord> {
+  const db = await getDb();
   const orderId = String(row.id);
 
-  const itemRows = db
-    .prepare(`SELECT * FROM order_items WHERE order_id = ?`)
-    .all(orderId);
+  const [itemRows, evRows, telRows] = await Promise.all([
+    db.all(`SELECT * FROM order_items WHERE order_id = ?`, orderId),
+    db.all(`SELECT * FROM order_evidence_events WHERE order_id = ? ORDER BY seq ASC`, orderId),
+    db.all(`SELECT * FROM order_telemetry_points WHERE order_id = ? ORDER BY seq ASC`, orderId),
+  ]);
   const items: OrderItemRecord[] = itemRows.map((it) => ({
     id: String(it.id),
     orderId: String(it.order_id),
@@ -214,9 +217,6 @@ function hydrateOrderRow(
     specialNotes: it.special_notes ? String(it.special_notes) : null,
   }));
 
-  const evRows = db
-    .prepare(`SELECT * FROM order_evidence_events WHERE order_id = ? ORDER BY seq ASC`)
-    .all(orderId);
   const evidenceEvents: OrderEvidenceEvent[] = evRows.map((ev) => ({
     id: String(ev.id),
     orderId: String(ev.order_id),
@@ -236,9 +236,6 @@ function hydrateOrderRow(
     createdAt: String(ev.created_at),
   }));
 
-  const telRows = db
-    .prepare(`SELECT * FROM order_telemetry_points WHERE order_id = ? ORDER BY seq ASC`)
-    .all(orderId);
   const telemetryPoints: OrderTelemetryPoint[] = telRows.map((t) => ({
     id: String(t.id),
     orderId: String(t.order_id),
@@ -333,8 +330,8 @@ export function canAccessOrder(
   return ["courier", "merchant", "support_agent", "admin"].includes(viewer.role);
 }
 
-export function listOrdersForViewer(viewer: PublicUser): OrderRecord[] {
-  const db = getDb();
+export async function listOrdersForViewer(viewer: PublicUser): Promise<OrderRecord[]> {
+  const db = await getDb();
   const baseQuery = `
     SELECT o.*,
       c.name AS customer_name,
@@ -351,28 +348,29 @@ export function listOrdersForViewer(viewer: PublicUser): OrderRecord[] {
   `;
 
   const rows = viewer.isSandbox
-    ? db
-        .prepare(`${baseQuery} WHERE o.sandbox_id = ? ORDER BY o.created_at DESC`)
-        .all(viewer.sandboxId || "__none__")
+    ? await db.all(
+        `${baseQuery} WHERE o.sandbox_id = ? ORDER BY o.created_at DESC`,
+        viewer.sandboxId || "__none__"
+      )
     : viewer.role === "customer"
-      ? db
-          .prepare(`${baseQuery} WHERE o.customer_id = ? AND o.is_sandbox = 0 ORDER BY o.created_at DESC`)
-          .all(viewer.id)
-      : db
-          .prepare(`${baseQuery} WHERE o.is_sandbox = 0 ORDER BY o.created_at DESC`)
-          .all();
+      ? await db.all(
+          `${baseQuery} WHERE o.customer_id = ? AND o.is_sandbox = 0 ORDER BY o.created_at DESC`,
+          viewer.id
+        )
+      : await db.all(
+          `${baseQuery} WHERE o.is_sandbox = 0 ORDER BY o.created_at DESC`
+        );
 
-  return rows.map((r) => hydrateOrderRow(r, viewer));
+  return Promise.all(rows.map((r) => hydrateOrderRow(r, viewer)));
 }
 
-export function getOrderByIdForViewer(
+export async function getOrderByIdForViewer(
   orderId: string,
   viewer: PublicUser
-): { order: OrderRecord | null; forbidden: boolean } {
-  const db = getDb();
-  const row = db
-    .prepare(
-      `SELECT o.*,
+): Promise<{ order: OrderRecord | null; forbidden: boolean }> {
+  const db = await getDb();
+  const row = await db.get(
+    `SELECT o.*,
         c.name AS customer_name,
         r.name AS restaurant_name,
         r.slug AS restaurant_slug,
@@ -384,9 +382,9 @@ export function getOrderByIdForViewer(
       JOIN users c ON c.id = o.customer_id
       JOIN restaurants r ON r.id = o.restaurant_id
       LEFT JOIN users cr ON cr.id = o.courier_id
-      WHERE o.id = ?`
-    )
-    .get(orderId);
+      WHERE o.id = ?`,
+    orderId
+  );
 
   if (!row) return { order: null, forbidden: false };
   if (
@@ -398,7 +396,7 @@ export function getOrderByIdForViewer(
   ) {
     return { order: null, forbidden: true };
   }
-  return { order: hydrateOrderRow(row, viewer), forbidden: false };
+  return { order: await hydrateOrderRow(row, viewer), forbidden: false };
 }
 
 export interface CreateOrderInput {
@@ -422,32 +420,34 @@ export interface CreateOrderInput {
   idempotencyKey?: string;
 }
 
-export function createOrderFromCheckout(
+export async function createOrderFromCheckout(
   user: PublicUser,
   input: CreateOrderInput,
   ipAddress: string
-): { order: OrderRecord; deduplicated: boolean } {
-  const db = getDb();
+): Promise<{ order: OrderRecord; deduplicated: boolean }> {
+  const db = await getDb();
 
   // Idempotency protection
   if (input.idempotencyKey) {
-    const existing = db
-      .prepare(`SELECT id, customer_id FROM orders WHERE idempotency_key = ?`)
-      .get(input.idempotencyKey);
+    const existing = await db.get(
+      `SELECT id, customer_id FROM orders WHERE idempotency_key = ?`,
+      input.idempotencyKey
+    );
     if (existing) {
       if (String(existing.customer_id) !== user.id) {
         throw new Error("IDEMPOTENCY_CONFLICT");
       }
-      const fetched = getOrderByIdForViewer(String(existing.id), user);
+      const fetched = await getOrderByIdForViewer(String(existing.id), user);
       if (fetched.order) {
         return { order: fetched.order, deduplicated: true };
       }
     }
   }
 
-  const restaurantRow = db
-    .prepare(`SELECT * FROM restaurants WHERE id = ? AND is_open = 1`)
-    .get(input.restaurantId);
+  const restaurantRow = await db.get(
+    `SELECT * FROM restaurants WHERE id = ? AND is_open = 1`,
+    input.restaurantId
+  );
   if (!restaurantRow) {
     throw new Error("RESTAURANT_NOT_FOUND");
   }
@@ -469,9 +469,11 @@ export function createOrderFromCheckout(
   }> = [];
 
   for (const reqItem of input.items) {
-    const row = db
-      .prepare(`SELECT * FROM menu_items WHERE id = ? AND restaurant_id = ? AND is_available = 1`)
-      .get(reqItem.menuItemId, restaurant.id);
+    const row = await db.get(
+      `SELECT * FROM menu_items WHERE id = ? AND restaurant_id = ? AND is_available = 1`,
+      reqItem.menuItemId,
+      restaurant.id
+    );
     if (!row) {
       throw new Error(`MENU_ITEM_INVALID:${reqItem.menuItemId}`);
     }
@@ -497,7 +499,7 @@ export function createOrderFromCheckout(
   const targetTempC = Number((weightedTempSum / Math.max(1, totalQty)).toFixed(1));
   const deliveryFeeCents = restaurant.deliveryFeeCents;
   const thermalVaultFeeCents = input.thermalVaultUpgrade ? 199 : 150;
-  const promoResult = calculateDiscountCents(
+  const promoResult = await calculateDiscountCents(
     input.promoCode,
     subtotalCents,
     deliveryFeeCents
@@ -520,9 +522,8 @@ export function createOrderFromCheckout(
   const otp = generateOtp6();
   const sealCode = generateSealCode();
 
-  db.exec("BEGIN");
-  try {
-    db.prepare(
+  await db.transaction(async (tx) => {
+    await tx.run(
       `INSERT INTO orders (
         id, customer_id, restaurant_id, courier_id, status,
         subtotal_cents, delivery_fee_cents, thermal_vault_fee_cents, tax_cents, tip_cents,
@@ -532,8 +533,7 @@ export function createOrderFromCheckout(
         seal_code, seal_intact, target_temp_c, current_temp_c,
         progress_pct, estimated_minutes_left, idempotency_key, pod_summary, rating, review_comment,
         created_at, updated_at, delivered_at
-      ) VALUES (?, ?, ?, NULL, 'PLACED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, NULL, ?, ?, ?, 1, ?, ?, 5, ?, ?, NULL, NULL, NULL, ?, ?, NULL)`
-    ).run(
+      ) VALUES (?, ?, ?, NULL, 'PLACED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, NULL, ?, ?, ?, 1, ?, ?, 5, ?, ?, NULL, NULL, NULL, ?, ?, NULL)`,
       orderId,
       user.id,
       restaurant.id,
@@ -565,13 +565,12 @@ export function createOrderFromCheckout(
       nowIso
     );
 
-    const insertItemStmt = db.prepare(
-      `INSERT INTO order_items (
+    const insertItemSql = `INSERT INTO order_items (
         id, order_id, menu_item_id, name, model_3d_type, quantity, unit_price_cents, modifiers_json, special_notes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    );
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`;
     for (const ri of resolvedItems) {
-      insertItemStmt.run(
+      await tx.run(
+        insertItemSql,
         `oi-${crypto.randomUUID().slice(0, 8)}`,
         orderId,
         ri.menuItem.id,
@@ -600,12 +599,11 @@ export function createOrderFromCheckout(
       prevHash,
     });
 
-    db.prepare(
+    await tx.run(
       `INSERT INTO order_evidence_events (
         id, order_id, seq, stage, title, detail, actor_role, actor_name,
         temp_c, tilt_deg, seal_status, evidence_type, metadata_json, prev_hash, event_hash, created_at
-      ) VALUES (?, ?, 1, 'PLACED', ?, ?, ?, ?, ?, 0, 'PENDING_SEAL', 'prep_3d', ?, ?, ?, ?)`
-    ).run(
+      ) VALUES (?, ?, 1, 'PLACED', ?, ?, ?, ?, ?, 0, 'PENDING_SEAL', 'prep_3d', ?, ?, ?, ?)`,
       `ev-${orderId}-1`,
       orderId,
       evTitle,
@@ -624,12 +622,11 @@ export function createOrderFromCheckout(
       nowIso
     );
 
-    db.prepare(
+    await tx.run(
       `INSERT INTO order_telemetry_points (
         id, order_id, seq, progress_pct, lat, lng, altitude_m, speed_kmh,
         temp_c, humidity_pct, tilt_deg, g_force, recorded_at
-      ) VALUES (?, ?, 1, 0, ?, ?, 11.2, 0, ?, 40.0, 0.0, 1.0, ?)`
-    ).run(
+      ) VALUES (?, ?, 1, 0, ?, ?, 11.2, 0, ?, 40.0, 0.0, 1.0, ?)`,
       `tel-${orderId}-1`,
       orderId,
       restaurant.kitchenLat,
@@ -637,14 +634,9 @@ export function createOrderFromCheckout(
       targetTempC,
       nowIso
     );
+  });
 
-    db.exec("COMMIT");
-  } catch (err) {
-    db.exec("ROLLBACK");
-    throw err;
-  }
-
-  recordAuditLog({
+  await recordAuditLog({
     userId: user.id,
     action: "ORDER_CREATED",
     resourceType: "order",
@@ -654,8 +646,8 @@ export function createOrderFromCheckout(
     detail: `Placed order ${orderId} ($${(totalCents / 100).toFixed(2)}) with seal ${sealCode}`,
   });
 
-  const created = getOrderByIdForViewer(orderId, user).order!;
-  emitOrderUpdate(orderId, created);
+  const created = (await getOrderByIdForViewer(orderId, user)).order!;
+  await emitOrderUpdate(orderId, created);
   return { order: created, deduplicated: false };
 }
 
@@ -757,7 +749,7 @@ const STAGE_META: Record<
   },
 };
 
-export function advanceOrderStage(params: {
+export async function advanceOrderStage(params: {
   orderId: string;
   actor: PublicUser;
   targetStage?: OrderStatus;
@@ -766,16 +758,15 @@ export function advanceOrderStage(params: {
   actorLabelOverride?: string;
   ipAddress?: string;
   isSandboxSimulation?: boolean;
-}): { order: OrderRecord; error?: string; statusCode?: number } {
-  const db = getDb();
-  const row = db
-    .prepare(
-      `SELECT o.*, r.kitchen_lat, r.kitchen_lng
+}): Promise<{ order: OrderRecord; error?: string; statusCode?: number }> {
+  const db = await getDb();
+  const row = await db.get(
+    `SELECT o.*, r.kitchen_lat, r.kitchen_lng
        FROM orders o
        JOIN restaurants r ON r.id = o.restaurant_id
-       WHERE o.id = ?`
-    )
-    .get(params.orderId);
+       WHERE o.id = ?`,
+    params.orderId
+  );
 
   if (!row) {
     return { order: null as unknown as OrderRecord, error: "Order not found", statusCode: 404 };
@@ -817,7 +808,7 @@ export function advanceOrderStage(params: {
 
   if (!params.isSandboxSimulation) {
     if (params.actor.role === "customer" || params.actor.role === "support_agent") {
-      recordAuditLog({
+      await recordAuditLog({
         userId: params.actor.id,
         action: "ORDER_TRANSITION_ROLE_DENIED",
         resourceType: "order",
@@ -875,7 +866,7 @@ export function advanceOrderStage(params: {
     const lockedUntil = row.otp_locked_until ? Date.parse(String(row.otp_locked_until)) : 0;
     const priorAttempts = Number(row.otp_attempts ?? 0);
     if (priorAttempts >= 5 || (lockedUntil && lockedUntil > Date.now())) {
-      recordAuditLog({
+      await recordAuditLog({
         userId: params.actor.id,
         action: "DELIVERY_OTP_LOCKED",
         resourceType: "order",
@@ -907,11 +898,15 @@ export function advanceOrderStage(params: {
       const lockUntilIso = shouldLock
         ? new Date(Date.now() + 30 * 60_000).toISOString()
         : null;
-      db.prepare(
-        `UPDATE orders SET otp_attempts = ?, otp_locked_until = COALESCE(?, otp_locked_until), updated_at = ? WHERE id = ?`
-      ).run(nextAttempts, lockUntilIso, new Date().toISOString(), params.orderId);
+      await db.run(
+        `UPDATE orders SET otp_attempts = ?, otp_locked_until = COALESCE(?, otp_locked_until), updated_at = ? WHERE id = ?`,
+        nextAttempts,
+        lockUntilIso,
+        new Date().toISOString(),
+        params.orderId
+      );
 
-      recordAuditLog({
+      await recordAuditLog({
         userId: params.actor.id,
         action: shouldLock ? "DELIVERY_OTP_LOCKED" : "DELIVERY_OTP_MISMATCH",
         resourceType: "order",
@@ -934,11 +929,10 @@ export function advanceOrderStage(params: {
   }
 
   const meta = STAGE_META[nextStatus as Exclude<OrderStatus, "CANCELLED">];
-  const lastEv = db
-    .prepare(
-      `SELECT seq, event_hash FROM order_evidence_events WHERE order_id = ? ORDER BY seq DESC LIMIT 1`
-    )
-    .get(params.orderId);
+  const lastEv = await db.get(
+    `SELECT seq, event_hash FROM order_evidence_events WHERE order_id = ? ORDER BY seq DESC LIMIT 1`,
+    params.orderId
+  );
   const nextSeq = lastEv ? Number(lastEv.seq) + 1 : 1;
   const prevHash = lastEv
     ? String(lastEv.event_hash)
@@ -1013,16 +1007,14 @@ export function advanceOrderStage(params: {
   const curLat = Number((kLat + (dLat - kLat) * routeFrac).toFixed(6));
   const curLng = Number((kLng + (dLng - kLng) * routeFrac).toFixed(6));
 
-  const lastTel = db
-    .prepare(
-      `SELECT seq FROM order_telemetry_points WHERE order_id = ? ORDER BY seq DESC LIMIT 1`
-    )
-    .get(params.orderId);
+  const lastTel = await db.get(
+    `SELECT seq FROM order_telemetry_points WHERE order_id = ? ORDER BY seq DESC LIMIT 1`,
+    params.orderId
+  );
   const nextTelSeq = lastTel ? Number(lastTel.seq) + 1 : 1;
 
-  db.exec("BEGIN");
-  try {
-    db.prepare(
+  await db.transaction(async (tx) => {
+    await tx.run(
       `UPDATE orders SET
         status = ?,
         courier_id = ?,
@@ -1033,8 +1025,7 @@ export function advanceOrderStage(params: {
         pod_summary = COALESCE(?, pod_summary),
         updated_at = ?,
         delivered_at = COALESCE(?, delivered_at)
-       WHERE id = ?`
-    ).run(
+       WHERE id = ?`,
       nextStatus,
       courierId,
       newTempC,
@@ -1047,12 +1038,11 @@ export function advanceOrderStage(params: {
       params.orderId
     );
 
-    db.prepare(
+    await tx.run(
       `INSERT INTO order_evidence_events (
         id, order_id, seq, stage, title, detail, actor_role, actor_name,
         temp_c, tilt_deg, seal_status, evidence_type, metadata_json, prev_hash, event_hash, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       `ev-${params.orderId}-${nextSeq}`,
       params.orderId,
       nextSeq,
@@ -1077,12 +1067,11 @@ export function advanceOrderStage(params: {
       nowIso
     );
 
-    db.prepare(
+    await tx.run(
       `INSERT INTO order_telemetry_points (
         id, order_id, seq, progress_pct, lat, lng, altitude_m, speed_kmh,
         temp_c, humidity_pct, tilt_deg, g_force, recorded_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       `tel-${params.orderId}-${nextTelSeq}`,
       params.orderId,
       nextTelSeq,
@@ -1097,14 +1086,9 @@ export function advanceOrderStage(params: {
       Number((1.01 + tiltDeg * 0.03).toFixed(2)),
       nowIso
     );
+  });
 
-    db.exec("COMMIT");
-  } catch (err) {
-    db.exec("ROLLBACK");
-    throw err;
-  }
-
-  recordAuditLog({
+  await recordAuditLog({
     userId: params.actor.id,
     action: `ORDER_STAGE_${nextStatus}`,
     resourceType: "order",
@@ -1115,18 +1099,18 @@ export function advanceOrderStage(params: {
   });
 
   // Return hydrated view for actor (or full customer view if admin/owner)
-  const updated = getOrderByIdForViewer(params.orderId, params.actor).order!;
-  emitOrderUpdate(params.orderId, updated);
+  const updated = (await getOrderByIdForViewer(params.orderId, params.actor)).order!;
+  await emitOrderUpdate(params.orderId, updated);
   return { order: updated };
 }
 
-export function cancelOrderForUser(
+export async function cancelOrderForUser(
   orderId: string,
   user: PublicUser,
   ipAddress: string
-): { order?: OrderRecord; error?: string; statusCode?: number } {
-  const db = getDb();
-  const row = db.prepare(`SELECT * FROM orders WHERE id = ?`).get(orderId);
+): Promise<{ order?: OrderRecord; error?: string; statusCode?: number }> {
+  const db = await getDb();
+  const row = await db.get(`SELECT * FROM orders WHERE id = ?`, orderId);
   if (!row) return { error: "Order not found", statusCode: 404 };
   if (user.role === "customer" && String(row.customer_id) !== user.id) {
     return { error: "Forbidden", statusCode: 403 };
@@ -1139,11 +1123,13 @@ export function cancelOrderForUser(
     };
   }
   const nowIso = new Date().toISOString();
-  db.prepare(
-    `UPDATE orders SET status = 'CANCELLED', payment_status = 'refunded_void', estimated_minutes_left = 0, updated_at = ? WHERE id = ?`
-  ).run(nowIso, orderId);
+  await db.run(
+    `UPDATE orders SET status = 'CANCELLED', payment_status = 'refunded_void', estimated_minutes_left = 0, updated_at = ? WHERE id = ?`,
+    nowIso,
+    orderId
+  );
 
-  recordAuditLog({
+  await recordAuditLog({
     userId: user.id,
     action: "ORDER_CANCELLED",
     resourceType: "order",
@@ -1153,19 +1139,19 @@ export function cancelOrderForUser(
     detail: `Cancelled order ${orderId} from stage ${status} with automatic refund initiation.`,
   });
 
-  const updated = getOrderByIdForViewer(orderId, user).order!;
-  emitOrderUpdate(orderId, updated);
+  const updated = (await getOrderByIdForViewer(orderId, user)).order!;
+  await emitOrderUpdate(orderId, updated);
   return { order: updated };
 }
 
-export function rateOrderForCustomer(
+export async function rateOrderForCustomer(
   orderId: string,
   user: PublicUser,
   rating: number,
   comment: string
-): { order?: OrderRecord; error?: string; statusCode?: number } {
-  const db = getDb();
-  const row = db.prepare(`SELECT * FROM orders WHERE id = ?`).get(orderId);
+): Promise<{ order?: OrderRecord; error?: string; statusCode?: number }> {
+  const db = await getDb();
+  const row = await db.get(`SELECT * FROM orders WHERE id = ?`, orderId);
   if (!row) return { error: "Order not found", statusCode: 404 };
   if (String(row.customer_id) !== user.id && user.role !== "admin") {
     return { error: "Forbidden", statusCode: 403 };
@@ -1173,11 +1159,15 @@ export function rateOrderForCustomer(
   if (String(row.status) !== "DELIVERED") {
     return { error: "Only delivered orders can be rated.", statusCode: 422 };
   }
-  db.prepare(
-    `UPDATE orders SET rating = ?, review_comment = ?, updated_at = ? WHERE id = ?`
-  ).run(rating, comment, new Date().toISOString(), orderId);
-  const updated = getOrderByIdForViewer(orderId, user).order!;
-  emitOrderUpdate(orderId, updated);
+  await db.run(
+    `UPDATE orders SET rating = ?, review_comment = ?, updated_at = ? WHERE id = ?`,
+    rating,
+    comment,
+    new Date().toISOString(),
+    orderId
+  );
+  const updated = (await getOrderByIdForViewer(orderId, user)).order!;
+  await emitOrderUpdate(orderId, updated);
   return { order: updated };
 }
 
@@ -1197,8 +1187,8 @@ export function mapChatMessageRow(row: Record<string, unknown>): ChatMessageReco
   };
 }
 
-export function listChatThreadsForViewer(viewer: PublicUser): ChatThreadRecord[] {
-  const db = getDb();
+export async function listChatThreadsForViewer(viewer: PublicUser): Promise<ChatThreadRecord[]> {
+  const db = await getDb();
   const isStaff =
     !viewer.isSandbox &&
     (viewer.role === "support_agent" || viewer.role === "admin");
@@ -1216,51 +1206,52 @@ export function listChatThreadsForViewer(viewer: PublicUser): ChatThreadRecord[]
        WHERE t.customer_id = ?
        ORDER BY t.updated_at DESC`;
 
-  const rows = isStaff ? db.prepare(sql).all() : db.prepare(sql).all(viewer.id);
+  const rows = isStaff ? await db.all(sql) : await db.all(sql, viewer.id);
 
-  return rows.map((r) => {
-    const threadId = String(r.id);
-    const msgSql = isStaff
-      ? `SELECT * FROM chat_messages WHERE thread_id = ? ORDER BY created_at ASC`
-      : `SELECT * FROM chat_messages WHERE thread_id = ? AND is_internal_note = 0 ORDER BY created_at ASC`;
-    const messages = db.prepare(msgSql).all(threadId).map(mapChatMessageRow);
-    return {
-      id: threadId,
-      customerId: String(r.customer_id),
-      customerName: String(r.customer_name),
-      customerEmail: String(r.customer_email),
-      orderId: r.order_id ? String(r.order_id) : null,
-      channel: String(r.channel) as ChatChannel,
-      status: String(r.status) as ChatThreadRecord["status"],
-      priority: String(r.priority) as ChatThreadRecord["priority"],
-      assignedAgentId: r.assigned_agent_id ? String(r.assigned_agent_id) : null,
-      assignedAgentName: r.assigned_agent_name ? String(r.assigned_agent_name) : null,
-      subject: String(r.subject),
-      handoffSummary: r.handoff_summary ? String(r.handoff_summary) : null,
-      createdAt: String(r.created_at),
-      updatedAt: String(r.updated_at),
-      messages,
-    };
-  });
+  return Promise.all(
+    rows.map(async (r) => {
+      const threadId = String(r.id);
+      const msgSql = isStaff
+        ? `SELECT * FROM chat_messages WHERE thread_id = ? ORDER BY created_at ASC`
+        : `SELECT * FROM chat_messages WHERE thread_id = ? AND is_internal_note = 0 ORDER BY created_at ASC`;
+      const messages = (await db.all(msgSql, threadId)).map(mapChatMessageRow);
+      return {
+        id: threadId,
+        customerId: String(r.customer_id),
+        customerName: String(r.customer_name),
+        customerEmail: String(r.customer_email),
+        orderId: r.order_id ? String(r.order_id) : null,
+        channel: String(r.channel) as ChatChannel,
+        status: String(r.status) as ChatThreadRecord["status"],
+        priority: String(r.priority) as ChatThreadRecord["priority"],
+        assignedAgentId: r.assigned_agent_id ? String(r.assigned_agent_id) : null,
+        assignedAgentName: r.assigned_agent_name ? String(r.assigned_agent_name) : null,
+        subject: String(r.subject),
+        handoffSummary: r.handoff_summary ? String(r.handoff_summary) : null,
+        createdAt: String(r.created_at),
+        updatedAt: String(r.updated_at),
+        messages,
+      };
+    })
+  );
 }
 
-export function getChatThreadById(
+export async function getChatThreadById(
   threadId: string,
   viewer: PublicUser
-): { thread: ChatThreadRecord | null; forbidden: boolean } {
-  const db = getDb();
+): Promise<{ thread: ChatThreadRecord | null; forbidden: boolean }> {
+  const db = await getDb();
   const isStaff =
     !viewer.isSandbox &&
     (viewer.role === "support_agent" || viewer.role === "admin");
-  const row = db
-    .prepare(
-      `SELECT t.*, c.name AS customer_name, c.email AS customer_email, a.name AS assigned_agent_name
+  const row = await db.get(
+    `SELECT t.*, c.name AS customer_name, c.email AS customer_email, a.name AS assigned_agent_name
        FROM chat_threads t
        JOIN users c ON c.id = t.customer_id
        LEFT JOIN users a ON a.id = t.assigned_agent_id
-       WHERE t.id = ?`
-    )
-    .get(threadId);
+       WHERE t.id = ?`,
+    threadId
+  );
   if (!row) return { thread: null, forbidden: false };
   if (!isStaff && String(row.customer_id) !== viewer.id) {
     return { thread: null, forbidden: true };
@@ -1269,7 +1260,7 @@ export function getChatThreadById(
   const msgSql = isStaff
     ? `SELECT * FROM chat_messages WHERE thread_id = ? ORDER BY created_at ASC`
     : `SELECT * FROM chat_messages WHERE thread_id = ? AND is_internal_note = 0 ORDER BY created_at ASC`;
-  const messages = db.prepare(msgSql).all(threadId).map(mapChatMessageRow);
+  const messages = (await db.all(msgSql, threadId)).map(mapChatMessageRow);
 
   return {
     forbidden: false,
@@ -1293,7 +1284,7 @@ export function getChatThreadById(
   };
 }
 
-export function appendChatMessage(params: {
+export async function appendChatMessage(params: {
   threadId: string;
   senderType: ChatMessageRecord["senderType"];
   senderId: string | null;
@@ -1301,19 +1292,18 @@ export function appendChatMessage(params: {
   content: string;
   attachments?: ChatAttachment[];
   isInternalNote?: boolean;
-}): ChatMessageRecord {
-  const db = getDb();
+}): Promise<ChatMessageRecord> {
+  const db = await getDb();
   const id = `msg-${crypto.randomUUID().slice(0, 10)}`;
   const nowIso = new Date().toISOString();
   const attachments = params.attachments || [];
   const isInternal = params.isInternalNote ? 1 : 0;
 
-  db.prepare(
+  await db.run(
     `INSERT INTO chat_messages (
       id, thread_id, sender_type, sender_id, sender_name, content,
       attachments_json, is_internal_note, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     params.threadId,
     params.senderType,
@@ -1325,7 +1315,8 @@ export function appendChatMessage(params: {
     nowIso
   );
 
-  db.prepare(`UPDATE chat_threads SET updated_at = ? WHERE id = ?`).run(
+  await db.run(
+    `UPDATE chat_threads SET updated_at = ? WHERE id = ?`,
     nowIso,
     params.threadId
   );
@@ -1344,14 +1335,15 @@ export function appendChatMessage(params: {
   return msg;
 }
 
-export function listAuditLogsForViewer(viewer: PublicUser): AuditLogRecord[] {
-  const db = getDb();
+export async function listAuditLogsForViewer(viewer: PublicUser): Promise<AuditLogRecord[]> {
+  const db = await getDb();
   const rows =
     viewer.role === "admin"
-      ? db.prepare(`SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 80`).all()
-      : db
-          .prepare(`SELECT * FROM audit_logs WHERE user_id = ? ORDER BY created_at DESC LIMIT 50`)
-          .all(viewer.id);
+      ? await db.all(`SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 80`)
+      : await db.all(
+          `SELECT * FROM audit_logs WHERE user_id = ? ORDER BY created_at DESC LIMIT 50`,
+          viewer.id
+        );
 
   return rows.map((r) => ({
     id: String(r.id),
