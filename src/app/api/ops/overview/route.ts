@@ -22,14 +22,21 @@ export async function GET(request: Request) {
   const auditLogs = listAuditLogsForViewer(auth.user);
 
   const db = getDb();
-  const revRow = db
-    .prepare(
-      `SELECT
-        SUM(CASE WHEN status != 'CANCELLED' THEN total_cents ELSE 0 END) AS gross_cents,
-        COUNT(*) AS total_orders
-       FROM orders`
-    )
-    .get();
+  const revRow = auth.user.isSandbox
+    ? {
+        gross_cents: orders
+          .filter((o) => o.status !== "CANCELLED")
+          .reduce((s, o) => s + o.totalCents, 0),
+        total_orders: orders.length,
+      }
+    : db
+        .prepare(
+          `SELECT
+            SUM(CASE WHEN status != 'CANCELLED' THEN total_cents ELSE 0 END) AS gross_cents,
+            COUNT(*) AS total_orders
+           FROM orders WHERE is_sandbox = 0`
+        )
+        .get();
 
   const districtStats = restaurants.map((r) => {
     const restOrders = orders.filter((o) => o.restaurantId === r.id);

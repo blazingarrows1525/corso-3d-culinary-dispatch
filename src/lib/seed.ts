@@ -1,5 +1,12 @@
+import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { computeEvidenceHash, hashPassword } from "./security";
+
+function seedPassword(envKey: string): string {
+  const val = process.env[envKey]?.trim();
+  if (val && val.length >= 8) return val;
+  return crypto.randomBytes(32).toString("hex");
+}
 
 export function seedDatabase(db: DatabaseSync): void {
   const existing = db.prepare("SELECT COUNT(*) as cnt FROM users").get() as { cnt: number };
@@ -28,7 +35,7 @@ export function seedDatabase(db: DatabaseSync): void {
         name: "Maya Lin",
         phone: "+1 (212) 555-0148",
         role: "customer",
-        password: "CorsoUser!2026",
+        password: seedPassword("CORSO_DEMO_CUSTOMER_PASSWORD"),
         color: "#ff6b2c",
         address: "420 Mercer Terrace, Apt 8B, SoHo",
         lat: 40.7252,
@@ -40,7 +47,7 @@ export function seedDatabase(db: DatabaseSync): void {
         name: "Chef Kenji Sato",
         phone: "+1 (212) 555-0192",
         role: "merchant",
-        password: "CorsoChef!2026",
+        password: seedPassword("CORSO_MERCHANT_PASSWORD"),
         color: "#f5b942",
         address: "18 E 20th St, Flatiron Culinary Lab",
         lat: 40.7391,
@@ -52,7 +59,7 @@ export function seedDatabase(db: DatabaseSync): void {
         name: "Marco Vance",
         phone: "+1 (212) 555-0174",
         role: "courier",
-        password: "CorsoRider!2026",
+        password: seedPassword("CORSO_DEMO_COURIER_PASSWORD"),
         color: "#22d3a6",
         address: "Dispatch Hub Alpha, Midtown South",
         lat: 40.7425,
@@ -64,7 +71,7 @@ export function seedDatabase(db: DatabaseSync): void {
         name: "Elena Rostova",
         phone: "+1 (212) 555-0115",
         role: "support_agent",
-        password: "CorsoAgent!2026",
+        password: seedPassword("CORSO_AGENT_PASSWORD"),
         color: "#3b82f6",
         address: "CORSO Command Desk, Hudson Yards",
         lat: 40.7536,
@@ -76,7 +83,7 @@ export function seedDatabase(db: DatabaseSync): void {
         name: "Devon Sterling",
         phone: "+1 (212) 555-0101",
         role: "admin",
-        password: "CorsoAdmin!2026",
+        password: seedPassword("CORSO_ADMIN_PASSWORD"),
         color: "#a855f7",
         address: "CORSO Core Security Vault",
         lat: 40.7484,
@@ -1079,7 +1086,7 @@ export function seedDatabase(db: DatabaseSync): void {
       "lobby",
       40.7252,
       -73.9978,
-      "4829",
+      "482913",
       0,
       "SEAL-94F2",
       1,
@@ -1252,7 +1259,7 @@ export function seedDatabase(db: DatabaseSync): void {
       "porch",
       40.7252,
       -73.9978,
-      "7315",
+      "731542",
       0,
       "SEAL-55C1",
       1,
@@ -1372,7 +1379,7 @@ export function seedDatabase(db: DatabaseSync): void {
       "porch",
       40.7252,
       -73.9978,
-      "6104",
+      "610489",
       1,
       "SEAL-77A8",
       1,

@@ -1,7 +1,4 @@
 import crypto from "node:crypto";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import type { OrderEvidenceEvent, UserRole } from "./types";
 
 interface RuntimeSecrets {
@@ -14,48 +11,36 @@ const g = globalThis as typeof globalThis & {
   __corsoRateBuckets?: Map<string, { count: number; resetAt: number }>;
 };
 
-function getRuntimeSecrets(): RuntimeSecrets {
+export function validateSecretsConfigured(): RuntimeSecrets {
   if (g.__corsoSecrets) return g.__corsoSecrets;
 
-  const envSession = process.env.CORSO_SESSION_SECRET;
-  const envEvidence = process.env.CORSO_EVIDENCE_SECRET;
-  if (envSession && envSession.length >= 32 && envEvidence && envEvidence.length >= 32) {
+  const envSession = process.env.CORSO_SESSION_SECRET?.trim() || "";
+  const envEvidence = process.env.CORSO_EVIDENCE_SECRET?.trim() || "";
+
+  if (envSession.length >= 32 && envEvidence.length >= 32) {
     g.__corsoSecrets = { sessionSecret: envSession, evidenceSecret: envEvidence };
     return g.__corsoSecrets;
   }
 
-  const dataDir = process.env.VERCEL
-    ? os.tmpdir()
-    : path.join(process.cwd(), "data");
-  const secretFile = path.join(dataDir, ".runtime-secrets.json");
-  try {
-    if (!fs.existsSync(dataDir)) {
-      fs.mkdirSync(dataDir, { recursive: true });
-    }
-    if (fs.existsSync(secretFile)) {
-      const parsed = JSON.parse(fs.readFileSync(secretFile, "utf8")) as Partial<RuntimeSecrets>;
-      if (parsed.sessionSecret && parsed.evidenceSecret) {
-        g.__corsoSecrets = {
-          sessionSecret: envSession || parsed.sessionSecret,
-          evidenceSecret: envEvidence || parsed.evidenceSecret,
-        };
-        return g.__corsoSecrets;
-      }
-    }
-    const generated: RuntimeSecrets = {
-      sessionSecret: envSession || crypto.randomBytes(48).toString("hex"),
-      evidenceSecret: envEvidence || crypto.randomBytes(48).toString("hex"),
-    };
-    fs.writeFileSync(secretFile, JSON.stringify(generated, null, 2), { mode: 0o600 });
-    g.__corsoSecrets = generated;
-    return generated;
-  } catch {
-    g.__corsoSecrets = {
-      sessionSecret: envSession || crypto.randomBytes(48).toString("hex"),
-      evidenceSecret: envEvidence || crypto.randomBytes(48).toString("hex"),
-    };
-    return g.__corsoSecrets;
+  const isBuildPhase = process.env.NEXT_PHASE?.includes("build");
+  const isProdRuntime = process.env.NODE_ENV === "production" && !isBuildPhase;
+
+  if (isProdRuntime) {
+    throw new Error(
+      "FATAL SECURITY ERROR: CORSO_SESSION_SECRET and CORSO_EVIDENCE_SECRET (>= 32 chars) must be set when NODE_ENV=production."
+    );
   }
+
+  // Development, build-time static analysis, and unit test ephemeral CSPRNG secrets (no disk fallback)
+  g.__corsoSecrets = {
+    sessionSecret: envSession.length >= 32 ? envSession : crypto.randomBytes(48).toString("hex"),
+    evidenceSecret: envEvidence.length >= 32 ? envEvidence : crypto.randomBytes(48).toString("hex"),
+  };
+  return g.__corsoSecrets;
+}
+
+function getRuntimeSecrets(): RuntimeSecrets {
+  return validateSecretsConfigured();
 }
 
 export function hashPassword(password: string): string {
@@ -195,8 +180,8 @@ export function safeEqualString(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-export function generateOtp4(): string {
-  return String(crypto.randomInt(1000, 9999));
+export function generateOtp6(): string {
+  return String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
 }
 
 export function generateSealCode(): string {

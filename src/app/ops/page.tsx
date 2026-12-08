@@ -5,14 +5,13 @@ import { useCallback, useEffect, useState } from "react";
 import {
   ArrowRight,
   Box,
-  ChefHat,
   Headphones,
+  KeyRound,
   Loader2,
   Lock,
   ShieldCheck,
   Thermometer,
   Truck,
-  UserCog,
 } from "lucide-react";
 import { useCorso } from "@/components/providers/CorsoProvider";
 import {
@@ -75,12 +74,12 @@ export default function OpsPortalPage() {
     };
   }, [isStaff, user]);
 
-  const handleStaffLogin = async (email: string, password: string) => {
+  const handleSandboxCourierLogin = async () => {
     setStatusMsg(null);
-    const res = await fetch("/api/auth/login", {
+    const res = await fetch("/api/auth/demo", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ role: "courier" }),
     });
     if (res.ok) {
       await refreshUser();
@@ -142,65 +141,22 @@ export default function OpsPortalPage() {
           </p>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2 text-left">
-          {[
-            {
-              label: "Chef Kenji Sato (Merchant)",
-              email: "merchant@corso.delivery",
-              pass: "CorsoChef!2026",
-              icon: ChefHat,
-              color: "#f5b942",
-            },
-            {
-              label: "Marco Vance (Thermal Courier)",
-              email: "courier@corso.delivery",
-              pass: "CorsoRider!2026",
-              icon: Truck,
-              color: "#3b82f6",
-            },
-            {
-              label: "Elena Rostova (Human Agent)",
-              email: "agent@corso.delivery",
-              pass: "CorsoAgent!2026",
-              icon: Headphones,
-              color: "#22d3a6",
-            },
-            {
-              label: "Devon Sterling (Ops Admin)",
-              email: "admin@corso.delivery",
-              pass: "CorsoAdmin!2026",
-              icon: UserCog,
-              color: "#a855f7",
-            },
-          ].map((staff) => {
-            const Icon = staff.icon;
-            return (
-              <button
-                key={staff.email}
-                type="button"
-                onClick={() => handleStaffLogin(staff.email, staff.pass)}
-                className="rounded-2xl border border-white/12 bg-[#11131a] p-4 flex items-center gap-3 hover:border-white/30 cursor-pointer"
-              >
-                <span
-                  className="rounded-xl p-2.5"
-                  style={{
-                    backgroundColor: `${staff.color}20`,
-                    color: staff.color,
-                  }}
-                >
-                  <Icon className="h-5 w-5" />
-                </span>
-                <div>
-                  <div className="text-sm font-semibold text-[#f5f1e8]">
-                    {staff.label}
-                  </div>
-                  <div className="font-mono-tech text-[11px] text-[#7b7973]">
-                    {staff.email}
-                  </div>
-                </div>
-              </button>
-            );
-          })}
+        <div className="flex flex-wrap justify-center gap-3">
+          <button
+            type="button"
+            onClick={handleSandboxCourierLogin}
+            className="rounded-2xl border border-[#22d3a6]/40 bg-[#22d3a6]/12 px-5 py-3.5 flex items-center gap-2.5 text-sm font-semibold text-[#22d3a6] hover:bg-[#22d3a6]/20 cursor-pointer min-h-[46px]"
+          >
+            <Truck className="h-4 w-4" />
+            <span>Try Sandboxed Courier Dispatch Demo</span>
+          </button>
+          <Link
+            href="/auth"
+            className="rounded-2xl bg-[#ff6b2c] px-5 py-3.5 inline-flex items-center gap-2 text-sm font-semibold text-[#08090c] hover:bg-[#ff7f47] min-h-[46px]"
+          >
+            <KeyRound className="h-4 w-4" />
+            <span>Sign In with Operator Credentials</span>
+          </Link>
         </div>
       </div>
     );
@@ -415,8 +371,8 @@ export default function OpsPortalPage() {
                         <div className="flex items-center gap-1.5">
                           <input
                             type="text"
-                            maxLength={4}
-                            placeholder="OTP"
+                            maxLength={6}
+                            placeholder="6-digit OTP"
                             value={otpInputs[order.id] || ""}
                             onChange={(e) =>
                               setOtpInputs((p) => ({
@@ -424,7 +380,7 @@ export default function OpsPortalPage() {
                                 [order.id]: e.target.value,
                               }))
                             }
-                            className="w-20 rounded-xl border border-white/20 bg-black/40 px-2.5 py-2 font-mono-tech text-xs text-[#f5f1e8]"
+                            className="w-28 rounded-xl border border-white/20 bg-black/40 px-2.5 py-2 font-mono-tech text-xs text-[#f5f1e8]"
                           />
                           <button
                             type="button"

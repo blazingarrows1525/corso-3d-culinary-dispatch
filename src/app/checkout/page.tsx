@@ -111,13 +111,10 @@ export default function CheckoutPage() {
   };
 
   const handleDemoCustomerLogin = async () => {
-    const res = await fetch("/api/auth/login", {
+    const res = await fetch("/api/auth/demo", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email: "customer@corso.delivery",
-        password: "CorsoUser!2026",
-      }),
+      body: JSON.stringify({ role: "customer" }),
     });
     if (res.ok) await refreshUser();
   };
@@ -207,7 +204,7 @@ export default function CheckoutPage() {
               Sign in required to lock your SHA-256 Delivery OTP
             </h2>
             <p className="text-xs text-[#b7b3a8]">
-              Use your registered account or 1-click sign in as Demo Customer Maya Lin.
+              Use your registered account or launch an isolated Sandboxed Demo Customer session.
             </p>
           </div>
           <div className="flex gap-2">

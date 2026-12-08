@@ -7,7 +7,7 @@ const rawOrigin =
     ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
     : process.env.VERCEL_URL
       ? `https://${process.env.VERCEL_URL}`
-      : "https://corso-3d.vercel.app");
+      : "https://corso-3d-culinary-dispatch.vercel.app");
 
 export const SITE_URL = rawOrigin.replace(/\/+$/, "");
 

@@ -24,6 +24,20 @@ export async function POST(
     return Response.json({ error: "Order not found" }, { status: 404 });
   }
 
+  const isAuthorizedAdmin = auth.user.role === "admin";
+  const isAuthorizedSandbox =
+    Boolean(check.order.isSandbox) &&
+    Boolean(auth.user.isSandbox) &&
+    Boolean(auth.user.sandboxId) &&
+    check.order.sandboxId === auth.user.sandboxId;
+
+  if (!isAuthorizedAdmin && !isAuthorizedSandbox) {
+    return Response.json(
+      { error: "Simulation step is restricted to admin operators or sandbox demo sessions." },
+      { status: 403 }
+    );
+  }
+
   let body: unknown = {};
   try {
     body = await request.json();
@@ -44,6 +58,7 @@ export async function POST(
       : undefined,
     actorLabelOverride: "CORSO Autonomous Dispatch Twin",
     ipAddress: getClientIp(request),
+    isSandboxSimulation: isAuthorizedSandbox,
   });
 
   if (res.error) {

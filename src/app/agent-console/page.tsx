@@ -15,7 +15,7 @@ import { useCorso } from "@/components/providers/CorsoProvider";
 import type { ChatAttachment, ChatThreadRecord, OrderRecord } from "@/lib/types";
 
 export default function AgentConsolePage() {
-  const { user, refreshUser } = useCorso();
+  const { user } = useCorso();
   const [threads, setThreads] = useState<ChatThreadRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [linkedOrder, setLinkedOrder] = useState<OrderRecord | null>(null);
@@ -106,18 +106,6 @@ export default function AgentConsolePage() {
     return () => es.close();
   }, [isStaff, activeThread?.id]);
 
-  const handleAgentSignIn = async () => {
-    const res = await fetch("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email: "agent@corso.delivery",
-        password: "CorsoAgent!2026",
-      }),
-    });
-    if (res.ok) await refreshUser();
-  };
-
   const handleThreadAction = async (
     action: "claim" | "resolve" | "reopen" | "set_priority",
     priority?: "normal" | "high" | "urgent"
@@ -185,13 +173,12 @@ export default function AgentConsolePage() {
           )}
         </p>
         <div className="flex flex-wrap justify-center gap-3">
-          <button
-            type="button"
-            onClick={handleAgentSignIn}
-            className="rounded-xl bg-[#22d3a6] px-5 py-3 text-sm font-semibold text-[#08090c] hover:bg-[#38e2b7] cursor-pointer"
+          <Link
+            href="/auth"
+            className="rounded-xl bg-[#22d3a6] px-5 py-3 text-sm font-semibold text-[#08090c] hover:bg-[#38e2b7]"
           >
-            1-Click Sign In as Support Agent (Elena Rostova)
-          </button>
+            Sign In with Operator Credentials
+          </Link>
           <Link
             href="/support"
             className="rounded-xl border border-white/15 px-5 py-3 text-sm text-[#f5f1e8]"
