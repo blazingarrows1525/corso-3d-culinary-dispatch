@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { getClientIp } from "@/lib/auth";
+import { getClientIp, requireAuth } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/security";
 
 const TelemetryEventSchema = z.object({
@@ -35,12 +35,17 @@ export async function POST(request: Request) {
   if (!parsed.success) {
     return Response.json({ error: "Invalid telemetry event" }, { status: 422 });
   }
+  // Keep buffered events small: drop oversized property bags instead of storing them.
+  const props = parsed.data.properties || {};
+  if (JSON.stringify(props).length > 2048) {
+    return Response.json({ error: "Telemetry properties too large" }, { status: 413 });
+  }
 
   recentFrontendEvents.unshift({
     event: parsed.data.event,
     path: parsed.data.path || "/",
     timestamp: parsed.data.timestamp || new Date().toISOString(),
-    properties: parsed.data.properties || {},
+    properties: props,
   });
   if (recentFrontendEvents.length > 50) {
     recentFrontendEvents.length = 50;
@@ -49,7 +54,10 @@ export async function POST(request: Request) {
   return Response.json({ ok: true, buffered: recentFrontendEvents.length }, { status: 202 });
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  // Buffered events come from every visitor: only admins may read them.
+  const auth = await requireAuth(request, ["admin"]);
+  if (!auth.ok) return auth.response;
   return Response.json({
     ok: true,
     bufferedCount: recentFrontendEvents.length,

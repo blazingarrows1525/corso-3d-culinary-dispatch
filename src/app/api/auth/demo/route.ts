@@ -12,6 +12,7 @@ import {
 } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { computeEvidenceHash, generateOtp6, generateSealCode, hashPassword } from "@/lib/security";
+import { maybeSweepSandboxes } from "@/lib/sandbox-cleanup";
 
 const DemoSchema = z.object({
   role: z.enum(["customer", "courier"]),
@@ -197,6 +198,9 @@ export async function POST(request: Request) {
     ?.slice(SANDBOX_COOKIE_NAME.length + 1);
   const cleanExisting = rawSbx && /^[a-f0-9]{12,24}$/i.test(rawSbx) ? rawSbx : null;
   const sandboxId = cleanExisting || crypto.randomBytes(8).toString("hex");
+
+  // Expire day-old sandboxes so demo traffic can't grow the database forever.
+  await maybeSweepSandboxes(await getDb());
 
   const { custId, courId, custRow, courRow } = await ensureVisitorSandbox(sandboxId);
   const targetUserId = parsed.data.role === "customer" ? custId : courId;

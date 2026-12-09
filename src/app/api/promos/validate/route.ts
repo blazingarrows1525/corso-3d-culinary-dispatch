@@ -1,13 +1,22 @@
 import { z } from "zod";
+import { checkSharedRateLimit, getClientIp } from "@/lib/auth";
 import { calculateDiscountCents, getPromoByCode } from "@/lib/queries";
 
 const ValidateSchema = z.object({
   code: z.string().min(2).max(32),
-  subtotalCents: z.number().int().min(0),
-  deliveryFeeCents: z.number().int().min(0).default(299),
+  subtotalCents: z.number().int().min(0).max(10_000_000),
+  deliveryFeeCents: z.number().int().min(0).max(100_000).default(299),
 });
 
 export async function POST(request: Request) {
+  // Stop promo-code enumeration: 20 checks per client per 10 minutes.
+  const rl = await checkSharedRateLimit(`promo:${getClientIp(request)}`, 20, 10 * 60_000);
+  if (!rl.allowed) {
+    return Response.json(
+      { valid: false, error: "Too many promo attempts. Try again later." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    );
+  }
   let body: unknown;
   try {
     body = await request.json();
