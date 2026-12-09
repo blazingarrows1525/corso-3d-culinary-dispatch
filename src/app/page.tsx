@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { preload } from "react-dom";
 import { ArrowRight, Compass } from "lucide-react";
 import { getDb } from "@/lib/db";
 import { listMenuItems, listRestaurants } from "@/lib/queries";
@@ -46,6 +47,16 @@ export default async function HomePage() {
   });
 
   const { restaurants, featuredDishes, telemetrySummary } = payload;
+
+  // The hero poster is the mobile LCP element: announce it in <head> so it starts
+  // downloading before any script chunk is discovered.
+  preload("/posters/hero-stage.webp", {
+    as: "image",
+    fetchPriority: "high",
+    imageSrcSet:
+      "/posters/hero-stage-640.webp 640w, /posters/hero-stage-960.webp 960w, /posters/hero-stage.webp 1280w",
+    imageSizes: "(min-width: 1024px) 100vw, 420px",
+  });
   const storyDish =
     featuredDishes.find((d) => d.model3dType === "ramen") ??
     featuredDishes.find((d) => d.targetTempC >= 50) ??
@@ -53,33 +64,29 @@ export default async function HomePage() {
 
   return (
     <div className="flex flex-col">
-      {/* SERVER-RENDERED POSTER-FIRST 3D HERO STAGE */}
-      <section className="relative min-h-[82vh] flex flex-col justify-center overflow-hidden border-b border-white/10 bg-[#080a10]">
-        {/* Readability vignette (desktop full-bleed backdrop) */}
-        <div className="pointer-events-none hidden lg:block absolute inset-0 z-[1] bg-gradient-to-r from-[#08090c]/88 via-[#08090c]/32 to-transparent" />
+      {/* HERO: the dish is the subject. Poster-first (no WebGL on load); steam and the
+          probe reading are compositor-only CSS, so they never delay the LCP text. */}
+      <section className="hero-stage relative min-h-[86vh] flex flex-col justify-center overflow-hidden border-b border-white/10 bg-[#080a10]">
+        <div className="pointer-events-none hidden lg:block absolute inset-0 z-[1] bg-gradient-to-r from-[#08090c] from-20% via-[#08090c]/55 via-42% to-transparent to-62%" />
 
         <div className="relative z-10 mx-auto w-full max-w-7xl px-4 pt-10 pb-6 sm:px-6 lg:py-20">
           <div className="grid gap-8 lg:grid-cols-12 items-end">
-            <div className="lg:col-span-7 min-w-0 space-y-5 sm:space-y-6">
-              <div className="inline-flex flex-wrap items-center gap-2 rounded-full border border-[#22d3a6]/35 bg-[#0e1417]/95 px-3.5 py-1.5">
-                <span className="h-2 w-2 rounded-full bg-[#22d3a6]" />
-                <span className="font-mono-tech text-[11px] uppercase tracking-[0.18em] text-[#22d3a6]">
-                  Live 3D Dispatch Grid • {telemetrySummary.activeKitchens} Kitchens •{" "}
-                  {telemetrySummary.verifiedEvidenceNodes} Crypto Evidence Nodes
+            <div className="lg:col-span-6 min-w-0 space-y-6">
+              <p className="hero-status inline-flex items-center gap-2.5 text-sm text-[#cfe9e1]">
+                <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
+                  <span className="animate-pulse-ring absolute inset-0 rounded-full bg-[#22d3a6]" />
+                  <span className="relative h-2.5 w-2.5 rounded-full bg-[#22d3a6]" />
                 </span>
-              </div>
+                {telemetrySummary.activeKitchens} kitchens cooking now, {telemetrySummary.verifiedEvidenceNodes} sealed handoffs on record
+              </p>
 
-              <h1 className="font-display text-[42px] sm:text-5xl lg:text-6xl font-semibold tracking-tight text-[#f5f1e8] leading-[1.06]">
-                Culinary Craft,{" "}
-                <span className="text-[#ff6b2c]">
-                  Proven in Real-Time 3D.
-                </span>
+              <h1 className="hero-title font-display text-[44px] leading-[1.02] sm:text-6xl lg:text-[76px] font-semibold tracking-[-0.02em] text-[#f5f1e8] max-w-[12ch]">
+                Hot food that can prove it stayed hot.
               </h1>
 
-              <p className="max-w-xl text-base sm:text-lg text-[#d2cec2] leading-relaxed">
-                Explore sculpted 3D dishes before ordering, track every courier pod
-                across a live 3D cityscape, verify SHA-256 thermal &amp; gyroscopic
-                evidence, and talk seamlessly to AI or live Human Specialists.
+              <p className="max-w-[46ch] text-base sm:text-lg text-[#d2cec2] leading-relaxed">
+                Turn every dish around in 3D before you order. Then follow it across the city
+                with a live temperature reading and a tamper-evident seal, right to your door.
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -88,37 +95,59 @@ export default async function HomePage() {
                   prefetch={false}
                   className="inline-flex items-center gap-2 rounded-2xl bg-[#ff6b2c] px-6 py-3.5 text-sm font-semibold text-[#08090c] hover:bg-[#ff7f47] transition ember-glow min-h-[48px]"
                 >
-                  <Compass className="h-4 w-4" />
-                  <span>Explore 3D Kitchens</span>
-                  <ArrowRight className="h-4 w-4" />
+                  <Compass className="h-4 w-4" aria-hidden="true" />
+                  <span>Browse the kitchens</span>
                 </Link>
 
                 <LandingHeroActions />
               </div>
             </div>
 
-            <div className="lg:col-span-5 min-w-0 lg:justify-self-end w-full max-w-md">
+            <div className="hidden lg:block lg:col-span-5 lg:col-start-8 min-w-0 lg:justify-self-end w-full max-w-md">
               <LandingHeroController telemetrySummary={telemetrySummary} />
             </div>
           </div>
         </div>
 
-        {/* Desktop full-bleed backdrop + Mobile crisp framed stage */}
+        {/* Desktop full-bleed backdrop + mobile framed stage. The frame mirrors
+            object-fit: cover so steam and probe stay pinned to the bowl at any size. */}
         <div
           id="hero-3d-slot"
-          className="relative mx-4 mb-8 h-[210px] sm:h-[260px] rounded-2xl border border-white/12 overflow-hidden bg-[#080a10] lg:mx-0 lg:mb-0 lg:h-auto lg:rounded-none lg:border-0 lg:absolute lg:inset-0 lg:z-0"
+          className="hero-poster relative mx-4 mb-8 h-[230px] sm:h-[280px] rounded-2xl border border-white/12 overflow-hidden bg-[#080a10] lg:mx-0 lg:mb-0 lg:h-auto lg:rounded-none lg:border-0 lg:absolute lg:inset-0 lg:z-0"
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/posters/hero-stage.webp"
-            alt="CORSO 3D studio tonkotsu specimen above illuminated Manhattan dispatch routes"
-            width={1280}
-            height={720}
-            // Text is the mobile LCP element: let the render-blocking CSS win the bandwidth.
-            fetchPriority="auto"
-            decoding="async"
-            className="h-full w-full object-cover object-right pointer-events-none"
-          />
+          <div className="hero-poster-frame">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/posters/hero-stage.webp"
+              srcSet="/posters/hero-stage-640.webp 640w, /posters/hero-stage-960.webp 960w, /posters/hero-stage.webp 1280w"
+              sizes="(min-width: 1024px) 100vw, 420px"
+              alt="A bowl of tonkotsu ramen above a night-time grid of city blocks and delivery routes"
+              width={1280}
+              height={720}
+              // With CSS inlined nothing render-blocking competes, and on mobile this
+              // poster is the LCP element, so fetch it first.
+              fetchPriority="high"
+              decoding="async"
+              className="h-full w-full pointer-events-none select-none"
+            />
+            <div className="hero-steam" aria-hidden="true">
+              <span /><span /><span /><span /><span />
+            </div>
+            {storyDish && (
+              <div className="hero-probe" aria-hidden="true">
+                <span className="hero-probe-needle" />
+                <span className="hero-probe-reading">
+                  <span className="hero-probe-value" style={{ ["--probe-target" as string]: Math.round(storyDish.targetTempC) }} />
+                  <span className="hero-probe-unit">°C at the pass</span>
+                </span>
+              </div>
+            )}
+          </div>
+          {storyDish && (
+            <p className="sr-only">
+              {storyDish.name} leaves the kitchen at {storyDish.targetTempC}°C.
+            </p>
+          )}
         </div>
       </section>
 
