@@ -382,6 +382,7 @@ class SqliteDbClient implements DbClient {
 const g = globalThis as typeof globalThis & {
   __corsoDbClient?: DbClient;
   __corsoDbReady?: boolean;
+  __corsoDbInit?: Promise<DbClient>;
 };
 
 function resolveSqlitePath(): string {
@@ -460,6 +461,19 @@ export async function getDb(): Promise<DbClient> {
   if (g.__corsoDbClient && g.__corsoDbReady) {
     return g.__corsoDbClient;
   }
+  // Single-flight: concurrent callers on a cold instance share one initialization.
+  // Without this, parallel queries each opened, migrated and seeded their own
+  // database, and on file-backed SQLite they blocked each other (~16 s cold starts).
+  if (!g.__corsoDbInit) {
+    g.__corsoDbInit = initDb().catch((err) => {
+      g.__corsoDbInit = undefined;
+      throw err;
+    });
+  }
+  return g.__corsoDbInit;
+}
+
+async function initDb(): Promise<DbClient> {
 
   const pgUrl = getPgConnectionString();
   if (pgUrl) {
@@ -511,5 +525,6 @@ export async function resetTestDatabase(): Promise<void> {
     g.__corsoDbClient = undefined;
     g.__corsoDbReady = false;
   }
+  g.__corsoDbInit = undefined;
   await getDb();
 }
