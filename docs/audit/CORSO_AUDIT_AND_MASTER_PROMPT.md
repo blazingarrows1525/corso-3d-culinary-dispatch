@@ -87,6 +87,19 @@
 
 ---
 
+## A.6 Second hard audit (2026-12-09) — all fixed in PR 2
+
+| # | Severity | Finding | Fix |
+|---|---|---|---|
+| 14 | High | `GET /api/telemetry/frontend` returned every visitor's buffered events (paths, arbitrary properties) to anyone. | Admin-only read; POST rejects property bags over 2 KB (413). Unit-tested. |
+| 15 | Medium | Order and chat SSE streams kept pushing updates after logout/revocation until the client disconnected. | Each 15 s heartbeat re-validates the session; sends `session_ended` and closes. |
+| 16 | Medium | Every demo login created sandbox users/orders that were never deleted (unbounded DB growth). | Demo login sweeps sandboxes older than 24 h, at most every 10 min per instance. Unit-tested. |
+| 17 | Medium | `POST /api/ml/gates` ran model inference unauthenticated with no limit (CPU abuse). | 30/min per client via the shared SQL limiter. |
+| 18 | Low | `POST /api/promos/validate` allowed promo-code enumeration; inputs unbounded. | 20 per 10 min per client; bounded subtotal and fee. |
+| 19 | Perf | Hero poster (`fetchPriority=high`) and a preloaded font competed with the render-blocking CSS on slow mobile links. | CSS inlined (`experimental.inlineCss`), font not preloaded, responsive poster preloaded in `<head>`. Mobile LCP (DevTools throttling): 1.6–1.8 s on inner pages, 2.0–2.8 s on `/`. |
+
+Known, not changed: customers may cancel through `QUALITY_SEALED` (business rule, not a vulnerability); Vercel still lacks `DATABASE_URL`, so production runs on per-instance SQLite demo data.
+
 # PART B: Master prompt for the coding agent
 
 > Copy everything below this line into Claude Code, opened at the repo root.

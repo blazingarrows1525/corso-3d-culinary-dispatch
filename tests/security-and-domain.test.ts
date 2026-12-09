@@ -468,3 +468,63 @@ test("ML promotion gates, exact TypeScript inference monotonicity, conformal CQR
   );
   assert.equal(aiMlReply.content.includes("CORSO ML Gate Engine"), true);
 });
+
+test("Expired demo sandboxes are purged with their orders and threads; fresh ones survive", async () => {
+  const { purgeExpiredSandboxes } = await import("../src/lib/sandbox-cleanup");
+  const db = await getDb();
+  const old = "2020-01-01T00:00:00.000Z";
+  const fresh = new Date().toISOString();
+  const rest = (await db.get<{ id: string }>("SELECT id FROM restaurants LIMIT 1"))!;
+  for (const [id, created] of [
+    ["usr-sbx-old", old],
+    ["usr-sbx-new", fresh],
+  ] as const) {
+    await db.run(
+      `INSERT INTO users (id, email, name, phone, role, password_hash, avatar_color, default_address,
+        default_lat, default_lng, is_sandbox, sandbox_id, created_at)
+       VALUES (?, ?, 'Sandbox', '000', 'customer', 'x', '#fff', 'addr', 0, 0, 1, ?, ?)`,
+      id,
+      `${id}@sandbox.test`,
+      id,
+      created
+    );
+    await db.run(
+      `INSERT INTO chat_threads (id, customer_id, channel, status, subject, created_at, updated_at)
+       VALUES (?, ?, 'ai', 'active', 'sbx', ?, ?)`,
+      `thr-${id}`,
+      id,
+      created,
+      created
+    );
+  }
+  const removed = await purgeExpiredSandboxes(db, new Date(Date.now() - 60_000).toISOString());
+  assert.equal(removed, 1, "exactly the day-old sandbox user is purged");
+  assert.equal(await db.get("SELECT id FROM users WHERE id = 'usr-sbx-old'"), undefined);
+  assert.equal(await db.get("SELECT id FROM chat_threads WHERE id = 'thr-usr-sbx-old'"), undefined);
+  assert.ok(await db.get("SELECT id FROM users WHERE id = 'usr-sbx-new'"), "fresh sandbox survives");
+  assert.ok(await db.get("SELECT id FROM restaurants WHERE id = ?", rest.id), "non-sandbox data untouched");
+  const realUsers = await db.get<{ c: number }>("SELECT COUNT(*) AS c FROM users WHERE is_sandbox = 0");
+  assert.ok(Number(realUsers!.c) > 0, "seeded non-sandbox users untouched");
+});
+
+test("Frontend telemetry buffer is admin-only to read and rejects oversized payloads", async () => {
+  const { GET, POST } = await import("../src/app/api/telemetry/frontend/route");
+  const anon = await GET(new Request("http://localhost/api/telemetry/frontend"));
+  assert.equal(anon.status, 401, "anonymous visitors cannot read other visitors' telemetry");
+  const big = await POST(
+    new Request("http://localhost/api/telemetry/frontend", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-real-ip": "10.0.0.77" },
+      body: JSON.stringify({ event: "page_view", properties: { blob: "x".repeat(5000) } }),
+    })
+  );
+  assert.equal(big.status, 413);
+  const ok = await POST(
+    new Request("http://localhost/api/telemetry/frontend", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-real-ip": "10.0.0.77" },
+      body: JSON.stringify({ event: "page_view", path: "/" }),
+    })
+  );
+  assert.equal(ok.status, 202);
+});

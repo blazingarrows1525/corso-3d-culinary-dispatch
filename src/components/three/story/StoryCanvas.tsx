@@ -55,6 +55,10 @@ interface Pod {
 const VAULT_RADIUS = 0.5;
 const VAULT_HEIGHT = 2.1;
 const DOORSTEP = new THREE.Vector3(-5.4, 0, 4.8);
+// A river crosses the sunset corridor so the low sun has water to reflect in.
+const SUN_DIR_XZ = new THREE.Vector2(-0.55, -0.83).normalize();
+const RIVER_CENTER = SUN_DIR_XZ.clone().multiplyScalar(13.5);
+const RIVER_HALF_WIDTH = 2.6;
 
 // Camera keyframes: [progress, position, lookAt]
 const CAMERA_KEYS: Array<[number, THREE.Vector3, THREE.Vector3]> = [
@@ -231,6 +235,8 @@ export function StoryCanvas({
       const towardSun = (-x * 0.55 - z * 0.83) / dist;
       const inSunCorridor = towardSun > 0.8;
       if (inSunCorridor && dist < 18) continue;
+      const acrossRiver = (x - RIVER_CENTER.x) * SUN_DIR_XZ.x + (z - RIVER_CENTER.y) * SUN_DIR_XZ.y;
+      if (Math.abs(acrossRiver) < RIVER_HALF_WIDTH + 1.4) continue;
       const w = 0.9 + rng() * 1.4;
       const d = 0.9 + rng() * 1.4;
       const h = inSunCorridor
@@ -263,6 +269,57 @@ export function StoryCanvas({
       lamps.setMatrixAt(i, dummy.matrix);
     }
     scene.add(lamps);
+
+    // ---------- RIVER (mirror for the sunset, sky-lit via the baked IBL) ----------
+    const riverMat = new THREE.MeshStandardMaterial({
+      color: 0x0a1424,
+      metalness: 0.92,
+      roughness: 0.14,
+      envMapIntensity: 1.6,
+    });
+    const river = new THREE.Mesh(new THREE.PlaneGeometry(120, RIVER_HALF_WIDTH * 2, 1, 1), riverMat);
+    river.rotation.x = -Math.PI / 2;
+    // Long axis runs across the sun direction: local x -> (-sun.y, sun.x) on the ground.
+    river.rotation.z = Math.atan2(-SUN_DIR_XZ.x, -SUN_DIR_XZ.y);
+    river.position.set(RIVER_CENTER.x, 0.015, RIVER_CENTER.y);
+    scene.add(river);
+    // Shimmering sun-glint strip on the water, strongest at sunset.
+    const glintMat = new THREE.MeshBasicMaterial({
+      color: 0xffb36b,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const glint = new THREE.Mesh(new THREE.PlaneGeometry(1.6, RIVER_HALF_WIDTH * 1.7), glintMat);
+    glint.rotation.copy(river.rotation);
+    glint.position.set(RIVER_CENTER.x, 0.02, RIVER_CENTER.y);
+    scene.add(glint);
+
+    // ---------- NIGHT TRAFFIC (head/tail-light streaks on the boulevards) ----------
+    const trafficCount = isMobile ? 36 : 72;
+    const trafficMat = new THREE.MeshBasicMaterial({
+      vertexColors: false,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const traffic = new THREE.InstancedMesh(new THREE.BoxGeometry(0.55, 0.035, 0.05), trafficMat, trafficCount);
+    const trafficLanes: Array<{ r: number; a: number; speed: number }> = [];
+    const head = new THREE.Color(0xfff4dc);
+    const tail = new THREE.Color(0xff3b30);
+    const tRand = mulberry32(5);
+    for (let i = 0; i < trafficCount; i += 1) {
+      const outbound = i % 2 === 0;
+      trafficLanes.push({
+        r: (i % 4 < 2 ? 19 : 26) + (outbound ? 0.18 : -0.18),
+        a: tRand() * Math.PI * 2,
+        speed: (outbound ? 1 : -1) * (0.035 + tRand() * 0.03),
+      });
+      traffic.setColorAt(i, outbound ? head : tail);
+    }
+    scene.add(traffic);
 
     // ---------- KITCHEN HUBS (one per live restaurant) ----------
     const hubs: THREE.Vector3[] = [];
@@ -446,6 +503,23 @@ export function StoryCanvas({
     });
     const steam = new THREE.Points(steamGeo, steamMat);
     vault.add(steam);
+
+    // Embers: warm sparks drifting up from the full, glowing vault at night.
+    const emberCount = 46;
+    const emberGeo = new THREE.BufferGeometry();
+    const emberPos = new Float32Array(emberCount * 3);
+    const emberSeed = new Float32Array(emberCount);
+    for (let i = 0; i < emberCount; i += 1) emberSeed[i] = Math.random();
+    emberGeo.setAttribute("position", new THREE.BufferAttribute(emberPos, 3));
+    const emberMat = new THREE.PointsMaterial({
+      color: 0xff8a3c,
+      size: 0.045,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    vault.add(new THREE.Points(emberGeo, emberMat));
 
     const shadow = createContactShadowMesh(2.4, 0.01);
     shadow.position.set(-0.4, 0.01, 0.4);
@@ -654,6 +728,39 @@ export function StoryCanvas({
           steamPos[i * 3 + 2] = Math.sin(a) * rr * (0.4 + steamSeed[i]);
         }
         steamGeo.attributes.position.needsUpdate = true;
+      }
+
+      // Embers rise only once the vault is full and the city is dark.
+      emberMat.opacity = smoothstep(0.35, 0.8, night) * smoothstep(0.5, 0.9, fill) * (1 - seal * 0.7);
+      if (emberMat.opacity > 0.01) {
+        for (let i = 0; i < emberCount; i += 1) {
+          const life = (elapsed * 0.22 + emberSeed[i]) % 1;
+          const a = emberSeed[i] * 40 + elapsed * 0.6;
+          const rr = 0.2 + emberSeed[i] * 0.5 + life * 0.35;
+          emberPos[i * 3] = Math.cos(a) * rr;
+          emberPos[i * 3 + 1] = surface.position.y + 0.1 + life * 2.4;
+          emberPos[i * 3 + 2] = Math.sin(a) * rr;
+        }
+        emberGeo.attributes.position.needsUpdate = true;
+      }
+
+      // River glint follows the sunset; traffic streaks flow once it's dark.
+      glintMat.opacity = 0.55 * smoothstep(14, 2, elevDeg) * (1 - smoothstep(0.6, 0.9, night));
+      glint.scale.x = 1 + 0.15 * Math.sin(elapsed * 2.3);
+      trafficMat.opacity = smoothstep(0.25, 0.75, night);
+      if (trafficMat.opacity > 0.01) {
+        for (let i = 0; i < trafficCount; i += 1) {
+          const lane = trafficLanes[i];
+          lane.a += lane.speed * dt;
+          const x = Math.cos(lane.a) * lane.r;
+          const z = Math.sin(lane.a) * lane.r;
+          dummy.position.set(x, 0.12, z);
+          dummy.rotation.set(0, -lane.a - Math.PI / 2, 0); // align with the lane tangent
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          traffic.setMatrixAt(i, dummy.matrix);
+        }
+        traffic.instanceMatrix.needsUpdate = true;
       }
 
       // Courier pods launch from each kitchen and draw their route trails.

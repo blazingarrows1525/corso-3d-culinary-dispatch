@@ -184,3 +184,141 @@ body {
     animation: none;
   }
 }
+
+/* ===== Landing hero: steam + probe pinned to the poster's bowl =====
+   The frame reproduces object-fit: cover / object-position: right using
+   container units, so percentages inside it are percentages of the image. */
+.hero-poster {
+  container-type: size;
+}
+.hero-poster-frame {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: max(100cqw, calc(100cqh * 16 / 9));
+  height: max(100cqh, calc(100cqw * 9 / 16));
+  transform: translateY(-50%);
+}
+@media (max-width: 1023px) {
+  /* Mobile frame: keep the bowl (centre ~64% across) in view. */
+  .hero-poster-frame {
+    right: auto;
+    left: 50%;
+    transform: translate(-64%, -50%);
+  }
+}
+
+.hero-steam {
+  position: absolute;
+  left: 52%;
+  top: 14%;
+  width: 22%;
+  height: 34%;
+  pointer-events: none;
+  filter: blur(10px);
+}
+.hero-steam span {
+  position: absolute;
+  bottom: 0;
+  width: 34%;
+  height: 52%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255, 248, 238, 0.85), rgba(255, 248, 238, 0));
+  opacity: 0;
+  animation: hero-steam-rise 6.5s cubic-bezier(0.33, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+.hero-steam span:nth-child(1) { left: 6%;  animation-delay: 0s; }
+.hero-steam span:nth-child(2) { left: 30%; animation-delay: 1.3s; animation-duration: 7.4s; }
+.hero-steam span:nth-child(3) { left: 52%; animation-delay: 2.6s; }
+.hero-steam span:nth-child(4) { left: 70%; animation-delay: 3.9s; animation-duration: 7s; }
+.hero-steam span:nth-child(5) { left: 40%; animation-delay: 5.1s; animation-duration: 8s; }
+@keyframes hero-steam-rise {
+  0%   { transform: translate3d(0, 20%, 0) scale(0.55, 0.6); opacity: 0; }
+  18%  { opacity: 0.9; }
+  60%  { transform: translate3d(12%, -95%, 0) scale(1.05, 1.25); opacity: 0.55; }
+  100% { transform: translate3d(-10%, -175%, 0) scale(1.5, 1.6); opacity: 0; }
+}
+
+/* Probe: a thin needle into the broth and a reading that climbs to the dish's
+   real target temperature once, on load. */
+@property --probe-t {
+  syntax: "<integer>";
+  inherits: false;
+  initial-value: 0;
+}
+.hero-probe {
+  position: absolute;
+  left: 70%;
+  top: 35%;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  opacity: 0;
+  animation: hero-probe-in 0.9s 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+.hero-probe-needle {
+  width: 2px;
+  height: clamp(40px, 8cqw, 110px);
+  margin-top: 0.4rem;
+  border-radius: 2px;
+  background: linear-gradient(#f5f1e8, #9aa3b5 70%, #ff6b2c);
+  box-shadow: 0 0 10px rgba(255, 107, 44, 0.55);
+  transform: rotate(-12deg);
+  transform-origin: top center;
+}
+.hero-probe-reading {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.55rem 0.8rem 0.6rem;
+  border-radius: 14px;
+  background: rgba(10, 12, 18, 0.72);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 14px 40px -18px rgba(0, 0, 0, 0.8);
+}
+.hero-probe-value {
+  --probe-t: var(--probe-target, 70);
+  counter-reset: probe var(--probe-t);
+  font: 600 clamp(1.25rem, 2.2cqw, 2rem) / 1 var(--font-space-grotesk), system-ui, sans-serif;
+  color: #ffb08a;
+  font-variant-numeric: tabular-nums;
+  animation: hero-probe-count 1.6s 0.55s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+.hero-probe-value::after {
+  content: counter(probe) "°";
+}
+.hero-probe-unit {
+  font-size: 0.72rem;
+  color: #d2cec2;
+}
+@keyframes hero-probe-count {
+  from { --probe-t: 21; }
+}
+@keyframes hero-probe-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: none; }
+}
+@media (max-width: 1023px) {
+  .hero-probe { left: 69%; top: 27%; }
+  .hero-probe-needle { height: 34px; }
+}
+
+/* One orchestrated arrival: the status line, then the probe. The headline and
+   lead paragraph never start invisible (they are the LCP candidates). */
+.hero-status {
+  animation: hero-probe-in 0.7s 0.1s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-steam span {
+    animation: none;
+    opacity: 0.45;
+    transform: translate3d(0, -40%, 0) scale(1, 1.2);
+  }
+  .hero-steam span:nth-child(n + 3) { display: none; }
+  .hero-probe,
+  .hero-status { animation: none; opacity: 1; }
+  .hero-probe-value { animation: none; }
+}
