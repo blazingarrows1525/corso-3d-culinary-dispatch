@@ -10,6 +10,9 @@ const spaceGrotesk = Space_Grotesk({
   subsets: ["latin"],
   weight: ["400", "600"],
   display: "swap",
+  // Not preloaded: on slow mobile links the preload competed with the render-blocking
+  // CSS. Text paints immediately in the fallback face and swaps when this arrives.
+  preload: false,
 });
 
 export const metadata: Metadata = buildMetadata();

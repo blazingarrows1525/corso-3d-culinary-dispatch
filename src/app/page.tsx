@@ -114,7 +114,8 @@ export default async function HomePage() {
             alt="CORSO 3D studio tonkotsu specimen above illuminated Manhattan dispatch routes"
             width={1280}
             height={720}
-            fetchPriority="high"
+            // Text is the mobile LCP element: let the render-blocking CSS win the bandwidth.
+            fetchPriority="auto"
             decoding="async"
             className="h-full w-full object-cover object-right pointer-events-none"
           />
