@@ -1,4 +1,4 @@
-import { requireAuth } from "@/lib/auth";
+import { getSessionContext, requireAuth } from "@/lib/auth";
 import { ensureRealtimeListener, subscribeOrderUpdate } from "@/lib/event-bus";
 import { getOrderByIdForViewer } from "@/lib/queries";
 
@@ -60,8 +60,24 @@ export async function GET(
         void pushLatest();
       }, 2_000);
 
+      // Every heartbeat re-validates the session, so a logout or revocation
+      // ends the stream instead of leaking updates to a dead session.
       const heartbeat = setInterval(() => {
-        send("ping", { ts: Date.now() });
+        void getSessionContext(request)
+          .then((ctx) => {
+            if (!ctx || ctx.sessionId !== auth.sessionId) {
+              send("session_ended", { reason: "Session expired or revoked" });
+              cleanup?.();
+              try {
+                controller.close();
+              } catch {
+                // already closed
+              }
+              return;
+            }
+            send("ping", { ts: Date.now() });
+          })
+          .catch(() => send("ping", { ts: Date.now() }));
       }, 15_000);
 
       cleanup = () => {
