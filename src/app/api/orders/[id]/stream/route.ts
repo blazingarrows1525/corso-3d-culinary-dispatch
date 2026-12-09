@@ -1,5 +1,5 @@
 import { requireAuth } from "@/lib/auth";
-import { subscribeOrderUpdate } from "@/lib/event-bus";
+import { ensureRealtimeListener, subscribeOrderUpdate } from "@/lib/event-bus";
 import { getOrderByIdForViewer } from "@/lib/queries";
 
 export async function GET(
@@ -10,7 +10,7 @@ export async function GET(
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  const initial = getOrderByIdForViewer(id, auth.user);
+  const initial = await getOrderByIdForViewer(id, auth.user);
   if (initial.forbidden) {
     return Response.json({ error: "Access denied" }, { status: 403 });
   }
@@ -18,11 +18,14 @@ export async function GET(
     return Response.json({ error: "Order not found" }, { status: 404 });
   }
 
+  await ensureRealtimeListener().catch(() => {});
+
   const encoder = new TextEncoder();
   let cleanup: (() => void) | null = null;
 
   const stream = new ReadableStream({
     start(controller) {
+      let lastStamp = `${initial.order!.updatedAt}:${initial.order!.evidenceEvents.length}`;
       const send = (event: string, data: unknown) => {
         try {
           controller.enqueue(
@@ -35,18 +38,34 @@ export async function GET(
 
       send("order", initial.order);
 
-      const unsubscribe = subscribeOrderUpdate(id, () => {
-        const latest = getOrderByIdForViewer(id, auth.user);
+      const pushLatest = async () => {
+        const latest = await getOrderByIdForViewer(id, auth.user).catch(() => ({
+          order: null,
+          forbidden: false,
+        }));
         if (latest.order) {
-          send("order", latest.order);
+          const nextStamp = `${latest.order.updatedAt}:${latest.order.evidenceEvents.length}`;
+          if (nextStamp !== lastStamp) {
+            lastStamp = nextStamp;
+            send("order", latest.order);
+          }
         }
+      };
+
+      const unsubscribe = subscribeOrderUpdate(id, () => {
+        void pushLatest();
       });
+
+      const pollFallback = setInterval(() => {
+        void pushLatest();
+      }, 2_000);
 
       const heartbeat = setInterval(() => {
         send("ping", { ts: Date.now() });
       }, 15_000);
 
       cleanup = () => {
+        clearInterval(pollFallback);
         clearInterval(heartbeat);
         unsubscribe();
       };

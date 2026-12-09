@@ -16,12 +16,26 @@ export async function POST(
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  const check = getOrderByIdForViewer(id, auth.user);
+  const check = await getOrderByIdForViewer(id, auth.user);
   if (check.forbidden) {
     return Response.json({ error: "Access denied" }, { status: 403 });
   }
   if (!check.order) {
     return Response.json({ error: "Order not found" }, { status: 404 });
+  }
+
+  const isAuthorizedAdmin = auth.user.role === "admin";
+  const isAuthorizedSandbox =
+    Boolean(check.order.isSandbox) &&
+    Boolean(auth.user.isSandbox) &&
+    Boolean(auth.user.sandboxId) &&
+    check.order.sandboxId === auth.user.sandboxId;
+
+  if (!isAuthorizedAdmin && !isAuthorizedSandbox) {
+    return Response.json(
+      { error: "Simulation step is restricted to admin operators or sandbox demo sessions." },
+      { status: 403 }
+    );
   }
 
   let body: unknown = {};
@@ -35,7 +49,7 @@ export async function POST(
     return Response.json({ error: "Invalid simulation payload" }, { status: 422 });
   }
 
-  const res = advanceOrderStage({
+  const res = await advanceOrderStage({
     orderId: id,
     actor: auth.user,
     otpInput: parsed.data.otpInput,
@@ -44,6 +58,7 @@ export async function POST(
       : undefined,
     actorLabelOverride: "CORSO Autonomous Dispatch Twin",
     ipAddress: getClientIp(request),
+    isSandboxSimulation: isAuthorizedSandbox,
   });
 
   if (res.error) {

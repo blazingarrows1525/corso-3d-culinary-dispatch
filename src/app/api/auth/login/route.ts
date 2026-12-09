@@ -1,13 +1,14 @@
 import { z } from "zod";
 import { getDb } from "@/lib/db";
 import {
+  checkSharedRateLimit,
   createSessionForUser,
   getClientIp,
   mapUserRow,
   recordAuditLog,
   sessionCookieOptions,
 } from "@/lib/auth";
-import { checkRateLimit, verifyPassword } from "@/lib/security";
+import { verifyPassword } from "@/lib/security";
 import { NextResponse } from "next/server";
 
 const LoginSchema = z.object({
@@ -33,9 +34,11 @@ export async function POST(request: Request) {
   }
 
   const email = parsed.data.email.trim().toLowerCase();
-  const rl = checkRateLimit(`login:${ip}:${email}`, 10, 5 * 60_000);
+  const rlIp = await checkSharedRateLimit(`login-ip:${ip}`, 12, 5 * 60_000);
+  const rlEmail = await checkSharedRateLimit(`login:${ip}:${email}`, 10, 5 * 60_000);
+  const rl = !rlIp.allowed ? rlIp : rlEmail;
   if (!rl.allowed) {
-    recordAuditLog({
+    await recordAuditLog({
       action: "AUTH_LOGIN_RATE_LIMITED",
       resourceType: "auth",
       resourceId: email,
@@ -49,10 +52,10 @@ export async function POST(request: Request) {
     );
   }
 
-  const db = getDb();
-  const row = db.prepare(`SELECT * FROM users WHERE LOWER(email) = ?`).get(email);
+  const db = await getDb();
+  const row = await db.get(`SELECT * FROM users WHERE LOWER(email) = ?`, email);
   if (!row || !verifyPassword(parsed.data.password, String(row.password_hash))) {
-    recordAuditLog({
+    await recordAuditLog({
       userId: row ? String(row.id) : null,
       action: "AUTH_LOGIN_FAILED",
       resourceType: "auth",
@@ -65,9 +68,9 @@ export async function POST(request: Request) {
   }
 
   const user = mapUserRow(row);
-  const { token, expiresAt } = createSessionForUser(user, request);
+  const { token, expiresAt } = await createSessionForUser(user, request);
 
-  recordAuditLog({
+  await recordAuditLog({
     userId: user.id,
     action: "AUTH_LOGIN_SUCCESS",
     resourceType: "auth",

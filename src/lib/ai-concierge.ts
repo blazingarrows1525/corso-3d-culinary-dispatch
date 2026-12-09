@@ -18,14 +18,14 @@ export async function generateAiConciergeReply(
   focusedOrderId?: string | null
 ): Promise<AiConciergeReply> {
   const text = userMessage.toLowerCase();
-  const orders = listOrdersForViewer(user);
+  const orders = await listOrdersForViewer(user);
   const activeOrder =
     (focusedOrderId && orders.find((o) => o.id === focusedOrderId)) ||
     orders.find((o) => !["DELIVERED", "CANCELLED"].includes(o.status)) ||
     orders[0] ||
     null;
 
-  const menu = listMenuItems();
+  const menu = await listMenuItems();
   const attachments: ChatAttachment[] = [];
 
   // Prompt-injection / system-leak defense
@@ -68,7 +68,7 @@ export async function generateAiConciergeReply(
     });
     const passedCount = report.gates.filter((g) => g.passed).length;
     return {
-      content: `**CORSO ML Gate Engine (\`${report.modelVersion}\`) — ${passedCount}/${report.gates.length} Promotion Gates PASSED:**\n• **Thermal GBDT Regressor:** Holdout MAE **${report.metrics.thermal.holdoutMaeC}°C** (-${report.metrics.thermal.rmseReductionPct}% RMSE vs Dummy baseline)\n• **Platt-Calibrated Delay Classifier:** ROC-AUC **${report.metrics.delay.holdoutRocAuc}**, ECE **${report.metrics.delay.ece}**\n• **IsolationForest Custody Guard:** ROC-AUC **${report.metrics.anomaly.rocAuc}**, FPR **${report.metrics.anomaly.falsePositiveRate}**\n• **Live Order Prediction${activeOrder ? ` (${activeOrder.id})` : ""}:** Arrival **${inf.predictedArrivalTempC}°C** (drift ${inf.predictedThermalDriftC}°C), Late SLA risk **${(inf.delayRiskProbability * 100).toFixed(1)}%**, Gate Verdict: **${inf.overallGateDecision}**.\n\nVisit **/ml-gates** for reliability diagrams, PSI drift bars, and interactive stress testing.`,
+      content: `**CORSO ML Gate Engine (\`${report.modelVersion}\`) — ${passedCount}/${report.gates.length} Promotion Gates PASSED:**\n• **Newton Prior + Monotonic HistGB:** Holdout MAE **${report.metrics.thermal.holdoutMaeC}°C** (-${report.metrics.thermal.rmseReductionVsPriorPct}% RMSE vs Newton Prior) • 90% CQR Coverage **${report.metrics.thermal.conformalEmpiricalCoveragePct}%**\n• **GroupKFold Platt Delay Classifier:** ROC-AUC **${report.metrics.delay.holdoutRocAuc}**, ECE **${report.metrics.delay.ece}**\n• **Kinematic IsolationForest Guard:** ROC-AUC **${report.metrics.anomaly.rocAuc}**, FPR **${report.metrics.anomaly.falsePositiveRate}**\n• **Live Order Prediction${activeOrder ? ` (${activeOrder.id})` : ""}:** Arrival **${inf.predictedArrivalTempC}°C** (90% CQR [${inf.conformalLowerTempC}°C, ${inf.conformalUpperTempC}°C], drift ${inf.predictedThermalDriftC}°C), Late SLA risk **${(inf.delayRiskProbability * 100).toFixed(1)}%**, Gate Verdict: **${inf.overallGateDecision}**.\n\nVisit **/ml-gates** for conformal bands, reliability curves, PSI drift, and OOD stress testing.`,
       attachments,
       suggestHumanHandoff: false,
     };

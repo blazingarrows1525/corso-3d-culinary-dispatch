@@ -1,9 +1,16 @@
-import type { DatabaseSync } from "node:sqlite";
+import crypto from "node:crypto";
+import type { DbClient } from "./db";
 import { computeEvidenceHash, hashPassword } from "./security";
 
-export function seedDatabase(db: DatabaseSync): void {
-  const existing = db.prepare("SELECT COUNT(*) as cnt FROM users").get() as { cnt: number };
-  if (existing && existing.cnt > 0) {
+function seedPassword(envKey: string): string {
+  const val = process.env[envKey]?.trim();
+  if (val && val.length >= 8) return val;
+  return crypto.randomBytes(32).toString("hex");
+}
+
+export async function seedDatabase(db: DbClient): Promise<void> {
+  const existing = await db.get<{ cnt: number | string }>("SELECT COUNT(*) as cnt FROM restaurants");
+  if (existing && Number(existing.cnt) > 0) {
     return;
   }
 
@@ -11,15 +18,17 @@ export function seedDatabase(db: DatabaseSync): void {
   const iso = (minutesAgo: number) =>
     new Date(now.getTime() - minutesAgo * 60_000).toISOString();
 
-  db.exec("BEGIN");
-  try {
+  await db.transaction(async (tx) => {
+    const prep = (sql: string) => ({
+      run: (...args: unknown[]) => tx.run(sql, ...args),
+    });
     // 1. Users across all RBAC roles
-    const insertUser = db.prepare(`
+    const insertUser = prep(`
       INSERT INTO users (
         id, email, name, phone, role, password_hash, avatar_color,
         default_address, default_lat, default_lng, created_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
+     ON CONFLICT DO NOTHING `);
 
     const users = [
       {
@@ -28,7 +37,7 @@ export function seedDatabase(db: DatabaseSync): void {
         name: "Maya Lin",
         phone: "+1 (212) 555-0148",
         role: "customer",
-        password: "CorsoUser!2026",
+        password: seedPassword("CORSO_DEMO_CUSTOMER_PASSWORD"),
         color: "#ff6b2c",
         address: "420 Mercer Terrace, Apt 8B, SoHo",
         lat: 40.7252,
@@ -40,7 +49,7 @@ export function seedDatabase(db: DatabaseSync): void {
         name: "Chef Kenji Sato",
         phone: "+1 (212) 555-0192",
         role: "merchant",
-        password: "CorsoChef!2026",
+        password: seedPassword("CORSO_MERCHANT_PASSWORD"),
         color: "#f5b942",
         address: "18 E 20th St, Flatiron Culinary Lab",
         lat: 40.7391,
@@ -52,7 +61,7 @@ export function seedDatabase(db: DatabaseSync): void {
         name: "Marco Vance",
         phone: "+1 (212) 555-0174",
         role: "courier",
-        password: "CorsoRider!2026",
+        password: seedPassword("CORSO_DEMO_COURIER_PASSWORD"),
         color: "#22d3a6",
         address: "Dispatch Hub Alpha, Midtown South",
         lat: 40.7425,
@@ -64,7 +73,7 @@ export function seedDatabase(db: DatabaseSync): void {
         name: "Elena Rostova",
         phone: "+1 (212) 555-0115",
         role: "support_agent",
-        password: "CorsoAgent!2026",
+        password: seedPassword("CORSO_AGENT_PASSWORD"),
         color: "#3b82f6",
         address: "CORSO Command Desk, Hudson Yards",
         lat: 40.7536,
@@ -76,7 +85,7 @@ export function seedDatabase(db: DatabaseSync): void {
         name: "Devon Sterling",
         phone: "+1 (212) 555-0101",
         role: "admin",
-        password: "CorsoAdmin!2026",
+        password: seedPassword("CORSO_ADMIN_PASSWORD"),
         color: "#a855f7",
         address: "CORSO Core Security Vault",
         lat: 40.7484,
@@ -85,7 +94,7 @@ export function seedDatabase(db: DatabaseSync): void {
     ];
 
     for (const u of users) {
-      insertUser.run(
+      await insertUser.run(
         u.id,
         u.email,
         u.name,
@@ -101,13 +110,13 @@ export function seedDatabase(db: DatabaseSync): void {
     }
 
     // 2. Restaurants
-    const insertRest = db.prepare(`
+    const insertRest = prep(`
       INSERT INTO restaurants (
         id, slug, name, cuisine, tagline, description, rating, review_count,
         eta_min, eta_max, delivery_fee_cents, min_order_cents,
         kitchen_lat, kitchen_lng, district, accent_color, thermal_badge, is_open, created_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
-    `);
+     ON CONFLICT DO NOTHING `);
 
     const restaurants = [
       {
@@ -213,7 +222,7 @@ export function seedDatabase(db: DatabaseSync): void {
     ];
 
     for (const r of restaurants) {
-      insertRest.run(
+      await insertRest.run(
         r.id,
         r.slug,
         r.name,
@@ -236,14 +245,14 @@ export function seedDatabase(db: DatabaseSync): void {
     }
 
     // 3. Menu Items (20 rich 3D-enabled dishes)
-    const insertItem = db.prepare(`
+    const insertItem = prep(`
       INSERT INTO menu_items (
         id, restaurant_id, name, slug, category, description, price_cents,
         calories, protein_g, carbs_g, fat_g, prep_minutes, target_temp_c,
         dietary_tags, allergens, model_3d_type, model_3d_config, modifiers_json,
         is_featured, is_available
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
-    `);
+     ON CONFLICT DO NOTHING `);
 
     const items = [
       // Kurogane Ramen Lab
@@ -936,7 +945,7 @@ export function seedDatabase(db: DatabaseSync): void {
     ];
 
     for (const it of items) {
-      insertItem.run(
+      await insertItem.run(
         it.id,
         it.restId,
         it.name,
@@ -960,16 +969,16 @@ export function seedDatabase(db: DatabaseSync): void {
     }
 
     // 4. Promo codes
-    const insertPromo = db.prepare(`
+    const insertPromo = prep(`
       INSERT INTO promo_codes (code, discount_type, discount_value, min_subtotal_cents, description, active)
       VALUES (?, ?, ?, ?, ?, 1)
-    `);
-    insertPromo.run("CORSO3D", "percent", 20, 1500, "20% off spatial culinary orders over $15");
-    insertPromo.run("FRESH15", "flat_cents", 1500, 3500, "$15 off orders $35 or more");
-    insertPromo.run("ZEROFEE", "free_delivery", 0, 1500, "Waived courier delivery fee on orders $15+");
+     ON CONFLICT DO NOTHING `);
+    await insertPromo.run("CORSO3D", "percent", 20, 1500, "20% off spatial culinary orders over $15");
+    await insertPromo.run("FRESH15", "flat_cents", 1500, 3500, "$15 off orders $35 or more");
+    await insertPromo.run("ZEROFEE", "free_delivery", 0, 1500, "Waived courier delivery fee on orders $15+");
 
     // 5. Seed Orders with full 3D Evidence Chains & Telemetry
-    const insertOrder = db.prepare(`
+    const insertOrder = prep(`
       INSERT INTO orders (
         id, customer_id, restaurant_id, courier_id, status,
         subtotal_cents, delivery_fee_cents, thermal_vault_fee_cents, tax_cents, tip_cents,
@@ -979,29 +988,29 @@ export function seedDatabase(db: DatabaseSync): void {
         progress_pct, estimated_minutes_left, idempotency_key, pod_summary, rating, review_comment,
         created_at, updated_at, delivered_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
+     ON CONFLICT DO NOTHING `);
 
-    const insertOrderItem = db.prepare(`
+    const insertOrderItem = prep(`
       INSERT INTO order_items (id, order_id, menu_item_id, name, model_3d_type, quantity, unit_price_cents, modifiers_json, special_notes)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
+     ON CONFLICT DO NOTHING `);
 
-    const insertEv = db.prepare(`
+    const insertEv = prep(`
       INSERT INTO order_evidence_events (
         id, order_id, seq, stage, title, detail, actor_role, actor_name,
         temp_c, tilt_deg, seal_status, evidence_type, metadata_json, prev_hash, event_hash, created_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
+     ON CONFLICT DO NOTHING `);
 
-    const insertTel = db.prepare(`
+    const insertTel = prep(`
       INSERT INTO order_telemetry_points (
         id, order_id, seq, progress_pct, lat, lng, altitude_m, speed_kmh,
         temp_c, humidity_pct, tilt_deg, g_force, recorded_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
+     ON CONFLICT DO NOTHING `);
 
     // Helper to write chained evidence
-    const writeChainedEvents = (
+    const writeChainedEvents = async (
       orderId: string,
       events: Array<{
         seq: number;
@@ -1033,7 +1042,7 @@ export function seedDatabase(db: DatabaseSync): void {
           createdAt: ev.createdAt,
           prevHash: prev,
         });
-        insertEv.run(
+        await insertEv.run(
           `ev-${orderId}-${ev.seq}`,
           orderId,
           ev.seq,
@@ -1057,7 +1066,7 @@ export function seedDatabase(db: DatabaseSync): void {
 
     // Order 1: IN_TRANSIT live flagship order
     const ord1 = "ORD-2026-9041";
-    insertOrder.run(
+    await insertOrder.run(
       ord1,
       "usr-customer-1",
       "rest-kurogane",
@@ -1079,7 +1088,7 @@ export function seedDatabase(db: DatabaseSync): void {
       "lobby",
       40.7252,
       -73.9978,
-      "4829",
+      "482913",
       0,
       "SEAL-94F2",
       1,
@@ -1096,7 +1105,7 @@ export function seedDatabase(db: DatabaseSync): void {
       null
     );
 
-    insertOrderItem.run(
+    await insertOrderItem.run(
       "oi-9041-1",
       ord1,
       "item-ramen-black",
@@ -1107,7 +1116,7 @@ export function seedDatabase(db: DatabaseSync): void {
       JSON.stringify([{ id: "mod-egg", name: "Double Ajitama Soft Egg", priceCents: 250 }]),
       "Broth separated in dual chamber"
     );
-    insertOrderItem.run(
+    await insertOrderItem.run(
       "oi-9041-2",
       ord1,
       "item-kuro-yuzu-soda",
@@ -1119,7 +1128,7 @@ export function seedDatabase(db: DatabaseSync): void {
       null
     );
 
-    writeChainedEvents(ord1, [
+    await writeChainedEvents(ord1, [
       {
         seq: 1,
         stage: "PLACED",
@@ -1211,7 +1220,7 @@ export function seedDatabase(db: DatabaseSync): void {
       const frac = (i / 9) * 0.68;
       const lat = 40.7391 + (40.7252 - 40.7391) * frac;
       const lng = -73.9896 + (-73.9978 - -73.9896) * frac;
-      insertTel.run(
+      await insertTel.run(
         `tel-${ord1}-${i + 1}`,
         ord1,
         i + 1,
@@ -1230,7 +1239,7 @@ export function seedDatabase(db: DatabaseSync): void {
 
     // Order 2: PREPARING active order
     const ord2 = "ORD-2026-9038";
-    insertOrder.run(
+    await insertOrder.run(
       ord2,
       "usr-customer-1",
       "rest-vulcano",
@@ -1252,7 +1261,7 @@ export function seedDatabase(db: DatabaseSync): void {
       "porch",
       40.7252,
       -73.9978,
-      "7315",
+      "731542",
       0,
       "SEAL-55C1",
       1,
@@ -1268,7 +1277,7 @@ export function seedDatabase(db: DatabaseSync): void {
       iso(2),
       null
     );
-    insertOrderItem.run(
+    await insertOrderItem.run(
       "oi-9038-1",
       ord2,
       "item-pizza-diavola",
@@ -1279,7 +1288,7 @@ export function seedDatabase(db: DatabaseSync): void {
       JSON.stringify([]),
       "Well-blistered crust"
     );
-    writeChainedEvents(ord2, [
+    await writeChainedEvents(ord2, [
       {
         seq: 1,
         stage: "PLACED",
@@ -1323,7 +1332,7 @@ export function seedDatabase(db: DatabaseSync): void {
         createdAt: iso(2),
       },
     ]);
-    insertTel.run(
+    await insertTel.run(
       `tel-${ord2}-1`,
       ord2,
       1,
@@ -1350,7 +1359,7 @@ export function seedDatabase(db: DatabaseSync): void {
       snapshotCode: "POD-3D-8994-VERIFIED",
       capturedAt: iso(135),
     };
-    insertOrder.run(
+    await insertOrder.run(
       ord3,
       "usr-customer-1",
       "rest-kyoto",
@@ -1372,7 +1381,7 @@ export function seedDatabase(db: DatabaseSync): void {
       "porch",
       40.7252,
       -73.9978,
-      "6104",
+      "610489",
       1,
       "SEAL-77A8",
       1,
@@ -1388,7 +1397,7 @@ export function seedDatabase(db: DatabaseSync): void {
       iso(135),
       iso(135)
     );
-    insertOrderItem.run(
+    await insertOrderItem.run(
       "oi-8994-1",
       ord3,
       "item-sushi-omakase",
@@ -1399,7 +1408,7 @@ export function seedDatabase(db: DatabaseSync): void {
       JSON.stringify([]),
       null
     );
-    insertOrderItem.run(
+    await insertOrderItem.run(
       "oi-8994-2",
       ord3,
       "item-kyoto-matcha-tiramisu",
@@ -1411,7 +1420,7 @@ export function seedDatabase(db: DatabaseSync): void {
       null
     );
 
-    writeChainedEvents(ord3, [
+    await writeChainedEvents(ord3, [
       {
         seq: 1,
         stage: "PLACED",
@@ -1502,7 +1511,7 @@ export function seedDatabase(db: DatabaseSync): void {
       const frac = i / 7;
       const lat = 40.7195 + (40.7252 - 40.7195) * frac;
       const lng = -74.0089 + (-73.9978 - -74.0089) * frac;
-      insertTel.run(
+      await insertTel.run(
         `tel-${ord3}-${i + 1}`,
         ord3,
         i + 1,
@@ -1520,20 +1529,20 @@ export function seedDatabase(db: DatabaseSync): void {
     }
 
     // 6. Seed Dual Chat Threads (1 AI Concierge thread + 1 Human Support thread)
-    const insertThread = db.prepare(`
+    const insertThread = prep(`
       INSERT INTO chat_threads (
         id, customer_id, order_id, channel, status, priority,
         assigned_agent_id, subject, handoff_summary, created_at, updated_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    const insertMsg = db.prepare(`
+     ON CONFLICT DO NOTHING `);
+    const insertMsg = prep(`
       INSERT INTO chat_messages (
         id, thread_id, sender_type, sender_id, sender_name, content,
         attachments_json, is_internal_note, created_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
+     ON CONFLICT DO NOTHING `);
 
-    insertThread.run(
+    await insertThread.run(
       "thr-ai-welcome",
       "usr-customer-1",
       ord1,
@@ -1546,7 +1555,7 @@ export function seedDatabase(db: DatabaseSync): void {
       iso(25),
       iso(2)
     );
-    insertMsg.run(
+    await insertMsg.run(
       "msg-ai-1",
       "thr-ai-welcome",
       "ai",
@@ -1565,7 +1574,7 @@ export function seedDatabase(db: DatabaseSync): void {
       iso(2)
     );
 
-    insertThread.run(
+    await insertThread.run(
       "thr-human-concierge",
       "usr-customer-1",
       ord1,
@@ -1578,7 +1587,7 @@ export function seedDatabase(db: DatabaseSync): void {
       iso(12),
       iso(4)
     );
-    insertMsg.run(
+    await insertMsg.run(
       "msg-hum-1",
       "thr-human-concierge",
       "system",
@@ -1589,7 +1598,7 @@ export function seedDatabase(db: DatabaseSync): void {
       0,
       iso(12)
     );
-    insertMsg.run(
+    await insertMsg.run(
       "msg-hum-2",
       "thr-human-concierge",
       "customer",
@@ -1600,7 +1609,7 @@ export function seedDatabase(db: DatabaseSync): void {
       0,
       iso(11)
     );
-    insertMsg.run(
+    await insertMsg.run(
       "msg-hum-3",
       "thr-human-concierge",
       "human_agent",
@@ -1618,7 +1627,7 @@ export function seedDatabase(db: DatabaseSync): void {
       0,
       iso(4)
     );
-    insertMsg.run(
+    await insertMsg.run(
       "msg-hum-4",
       "thr-human-concierge",
       "human_agent",
@@ -1631,11 +1640,11 @@ export function seedDatabase(db: DatabaseSync): void {
     );
 
     // 7. Initial Audit Logs
-    const insertAudit = db.prepare(`
+    const insertAudit = prep(`
       INSERT INTO audit_logs (id, user_id, action, resource_type, resource_id, ip_address, status, detail, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    insertAudit.run(
+     ON CONFLICT DO NOTHING `);
+    await insertAudit.run(
       "aud-1",
       "usr-customer-1",
       "ORDER_CHAIN_INITIALIZED",
@@ -1646,7 +1655,7 @@ export function seedDatabase(db: DatabaseSync): void {
       "SHA-256 chain-of-custody established for ORD-2026-9041",
       iso(21)
     );
-    insertAudit.run(
+    await insertAudit.run(
       "aud-2",
       "usr-courier-1",
       "SEAL_NFC_VERIFIED",
@@ -1657,7 +1666,7 @@ export function seedDatabase(db: DatabaseSync): void {
       "Courier Marco Vance verified smart seal SEAL-94F2",
       iso(8)
     );
-    insertAudit.run(
+    await insertAudit.run(
       "aud-3",
       "usr-courier-1",
       "POD_LIDAR_SIGNED",
@@ -1668,10 +1677,5 @@ export function seedDatabase(db: DatabaseSync): void {
       "OTP handshake and 3D drop-zone proof archived for ORD-2026-8994",
       iso(135)
     );
-
-    db.exec("COMMIT");
-  } catch (err) {
-    db.exec("ROLLBACK");
-    throw err;
-  }
+  });
 }

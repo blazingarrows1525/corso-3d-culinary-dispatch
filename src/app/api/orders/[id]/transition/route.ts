@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { getClientIp, requireAuth } from "@/lib/auth";
+import { checkSharedRateLimit, getClientIp, requireAuth } from "@/lib/auth";
 import { advanceOrderStage } from "@/lib/queries";
 import { sanitizeText } from "@/lib/security";
 import type { OrderStatus } from "@/lib/types";
@@ -57,7 +57,16 @@ export async function POST(
   }
 
   const { id } = await context.params;
-  const res = advanceOrderStage({
+  if (parsed.data.targetStage === "DELIVERED" || parsed.data.otpInput) {
+    const otpRl = await checkSharedRateLimit(`otp:${id}:${auth.user.id}`, 15, 5 * 60_000);
+    if (!otpRl.allowed) {
+      return Response.json(
+        { error: "Too many OTP verification requests. Locked temporarily." },
+        { status: 429, headers: { "Retry-After": String(otpRl.retryAfterSec) } }
+      );
+    }
+  }
+  const res = await advanceOrderStage({
     orderId: id,
     actor: auth.user,
     targetStage: parsed.data.targetStage,

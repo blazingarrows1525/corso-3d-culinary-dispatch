@@ -11,10 +11,10 @@ export async function POST(request: NextRequest) {
   const ctx = await getSessionContext(request);
   const rawToken = request.cookies.get(SESSION_COOKIE_NAME)?.value;
   if (rawToken) {
-    revokeSessionByToken(rawToken);
+    await revokeSessionByToken(rawToken);
   }
   if (ctx) {
-    recordAuditLog({
+    await recordAuditLog({
       userId: ctx.user.id,
       action: "AUTH_LOGOUT",
       resourceType: "auth",

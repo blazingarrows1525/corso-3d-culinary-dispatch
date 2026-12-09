@@ -14,7 +14,7 @@ function escapeXml(raw: string): string {
 }
 
 export async function GET() {
-  const restaurants = listRestaurants();
+  const restaurants = await listRestaurants();
   const now = new Date().toUTCString();
 
   const itemsXml = restaurants

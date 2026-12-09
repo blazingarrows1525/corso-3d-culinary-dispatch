@@ -91,7 +91,7 @@ export function CartDrawer() {
                         </p>
                       )}
                       {entry.specialNotes && (
-                        <p className="mt-0.5 text-xs italic text-[#7b7973]">
+                        <p className="mt-0.5 text-xs italic text-[#b0aca0]">
                           Note: {entry.specialNotes}
                         </p>
                       )}
@@ -100,7 +100,7 @@ export function CartDrawer() {
                       type="button"
                       onClick={() => removeFromCart(entry.cartKey)}
                       aria-label={`Remove ${entry.menuItem.name}`}
-                      className="text-[#7b7973] hover:text-[#ef4444] p-1.5 cursor-pointer"
+                      className="text-[#b0aca0] hover:text-[#ef4444] min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg cursor-pointer"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -152,7 +152,7 @@ export function CartDrawer() {
               <button
                 type="button"
                 onClick={clearCart}
-                className="text-[#7b7973] hover:text-white underline cursor-pointer"
+                className="min-h-[32px] px-2 text-[#b0aca0] hover:text-white underline cursor-pointer"
               >
                 Clear
               </button>

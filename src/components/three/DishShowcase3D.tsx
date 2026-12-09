@@ -1,11 +1,23 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
+import { useEffect, useId, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { Dish3DConfig, Model3DType } from "@/lib/types";
-import { buildProceduralDish } from "./dish-builders";
-import { createSafeRenderer, disposeObject3D } from "./webgl-utils";
+import {
+  acquireWebGLSlot,
+  attachStudioEnvironment,
+  bindAccessibleOrbitControls,
+  createContactShadowMesh,
+  createSafeRenderer,
+  createViewportPauseController,
+  disposeObject3D,
+  disposeSafeRenderer,
+  getDishModelGlbUrl,
+  getDishPosterUrl,
+} from "./webgl-utils";
 
 interface DishShowcase3DProps {
   modelType: Model3DType;
@@ -17,6 +29,13 @@ interface DishShowcase3DProps {
   wireframeXray?: boolean;
   heightClass?: string;
   compact?: boolean;
+  dishName?: string;
+}
+
+interface ParsedLayer {
+  index: number;
+  baseY: number;
+  object: THREE.Object3D;
 }
 
 export function DishShowcase3D({
@@ -25,224 +44,405 @@ export function DishShowcase3D({
   targetTempC,
   exploded = false,
   showThermalAura = true,
-  autoSpin = true,
+  autoSpin = false,
   wireframeXray = false,
   heightClass = "h-[340px]",
   compact = false,
+  dishName,
 }: DishShowcase3DProps) {
+  const uid = useId();
+  const descId = `dish-3d-desc-${uid}`;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const explodedRef = useRef(exploded);
   const auraRef = useRef(showThermalAura);
   const spinRef = useRef(autoSpin);
   const xrayRef = useRef(wireframeXray);
+  const requestRenderRef = useRef<(() => void) | null>(null);
+
   const [webglFailed, setWebglFailed] = useState(false);
+  const [evicted, setEvicted] = useState(false);
+  const [modelReady, setModelReady] = useState(false);
+  const [mountRevision, setMountRevision] = useState(0);
+
+  const posterUrl = getDishPosterUrl(modelType);
 
   useEffect(() => {
     explodedRef.current = exploded;
     auraRef.current = showThermalAura;
     spinRef.current = autoSpin;
     xrayRef.current = wireframeXray;
+    requestRenderRef.current?.();
   }, [exploded, showThermalAura, autoSpin, wireframeXray]);
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
+    if (!container || evicted) return;
 
-    const renderer = createSafeRenderer(container, { alpha: true });
+    let cancelled = false;
+    setModelReady(false);
+    setWebglFailed(false);
+
+    const slotRelease = acquireWebGLSlot(`dish-${uid}`, () => {
+      if (!cancelled) setEvicted(true);
+    });
+
+    const renderer = createSafeRenderer(container, {
+      alpha: true,
+      onContextLost: () => {
+        if (!cancelled) setWebglFailed(true);
+      },
+      onContextRestored: () => {
+        if (!cancelled) setMountRevision((v) => v + 1);
+      },
+    });
     if (!renderer) {
+      slotRelease();
       setWebglFailed(true);
       return;
     }
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(
-      compact ? 40 : 38,
-      Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight),
-      0.1,
-      50
-    );
-    camera.position.set(0, compact ? 1.85 : 2.1, compact ? 3.4 : 3.7);
+    const disposeEnv = attachStudioEnvironment(renderer, scene, 0.92);
+
+    const width = Math.max(1, container.clientWidth);
+    const height = Math.max(1, container.clientHeight);
+    const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 100);
+    const initialPos =
+      modelType === "pizza"
+        ? new THREE.Vector3(0.25, 2.55, 3.55)
+        : modelType === "beverage"
+          ? new THREE.Vector3(0.4, 2.3, 4.1)
+          : new THREE.Vector3(0.45, 2.25, 3.85);
+    const initialTarget = new THREE.Vector3(0, 0.12, 0);
+    camera.position.copy(initialPos);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.06;
+    controls.dampingFactor = 0.08;
     controls.enablePan = false;
-    controls.minDistance = 2.0;
-    controls.maxDistance = 6.5;
-    controls.maxPolarAngle = Math.PI / 2 - 0.05;
+    controls.minDistance = 1.9;
+    controls.maxDistance = 6.8;
+    controls.minPolarAngle = 0.25;
+    controls.maxPolarAngle = Math.PI * 0.48;
+    controls.target.copy(initialTarget);
+    controls.update();
 
-    // Dramatic studio culinary lighting
-    scene.add(new THREE.AmbientLight(0xf5f1e8, 0.55));
-    const keyLight = new THREE.DirectionalLight(0xfff1dc, 2.2);
-    keyLight.position.set(3.5, 5.5, 4.0);
-    keyLight.castShadow = true;
-    scene.add(keyLight);
+    // Studio key/rim lighting synced with build-food-glb posters
+    const key = new THREE.DirectionalLight(0xfff4e2, 1.95);
+    key.position.set(4, 6, 4);
+    scene.add(key);
 
-    const isHot = targetTempC >= 30;
-    const rimColor = isHot ? 0xff6b2c : 0x3b82f6;
-    const rimLight = new THREE.PointLight(rimColor, 4.2, 10);
-    rimLight.position.set(-2.5, 1.8, -2.0);
-    scene.add(rimLight);
+    const rimWarm = new THREE.PointLight(
+      new THREE.Color(config?.accentColor || "#ff6b2c"),
+      10,
+      16
+    );
+    rimWarm.position.set(-2.8, 2.0, -2.2);
+    scene.add(rimWarm);
 
-    const fillLight = new THREE.PointLight(0x22d3a6, 1.8, 10);
-    fillLight.position.set(2.5, 0.8, -2.5);
-    scene.add(fillLight);
+    const rimCool = new THREE.PointLight(0x22d3a6, 8, 16);
+    rimCool.position.set(2.8, 1.6, -2.4);
+    scene.add(rimCool);
 
-    // Pedestal ring
+    // Pedestal + contact shadow (no expensive runtime shadowMap)
     const pedestal = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.55, 1.65, 0.06, 48),
-      new THREE.MeshStandardMaterial({
-        color: 0x13161f,
-        roughness: 0.35,
-        metalness: 0.6,
-      })
+      new THREE.CylinderGeometry(1.52, 1.62, 0.06, 48),
+      new THREE.MeshStandardMaterial({ color: 0x10131b, roughness: 0.65, metalness: 0.25 })
     );
     pedestal.position.y = -0.62;
-    pedestal.receiveShadow = true;
     scene.add(pedestal);
 
-    // Thermal aura rings
-    const auraGroup = new THREE.Group();
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: rimColor,
+    const accentRingMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(config?.accentColor || "#ff6b2c"),
       transparent: true,
-      opacity: 0.65,
+      opacity: 0.72,
     });
-    const outerRing = new THREE.Mesh(new THREE.TorusGeometry(1.62, 0.015, 10, 64), ringMat);
-    outerRing.rotation.x = Math.PI / 2;
-    outerRing.position.y = -0.58;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.58, 0.015, 10, 64), accentRingMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = -0.58;
+    scene.add(ring);
 
-    const innerRing = new THREE.Mesh(
-      new THREE.TorusGeometry(1.36, 0.008, 8, 64),
-      new THREE.MeshBasicMaterial({ color: 0x22d3a6, transparent: true, opacity: 0.45 })
+    const shadowPlane = createContactShadowMesh(2.6, -0.575);
+    scene.add(shadowPlane);
+
+    const auraColor = targetTempC >= 30 ? 0xff6b2c : 0x38bdf8;
+    const thermalRingMat = new THREE.MeshBasicMaterial({
+      color: auraColor,
+      transparent: true,
+      opacity: auraRef.current ? 0.55 : 0,
+    });
+    const thermalRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.38, 0.018, 10, 64),
+      thermalRingMat
     );
-    innerRing.rotation.x = Math.PI / 2;
-    innerRing.position.y = -0.56;
-    auraGroup.add(outerRing, innerRing);
-    scene.add(auraGroup);
+    thermalRing.rotation.x = Math.PI / 2;
+    thermalRing.position.y = -0.52;
+    scene.add(thermalRing);
 
-    const dish = buildProceduralDish(modelType, config);
-    scene.add(dish.group);
+    const dishRoot = new THREE.Group();
+    dishRoot.rotation.y = -0.35;
+    scene.add(dishRoot);
 
-    let explodeProgress = explodedRef.current ? 1 : 0;
-    let appliedXray: boolean | null = null;
-    const reducedMotion =
+    const parsedLayers: ParsedLayer[] = [];
+    const trackedMaterials: THREE.MeshStandardMaterial[] = [];
+
+    const loader = new GLTFLoader();
+    loader.loadAsync(getDishModelGlbUrl(modelType)).then(
+      (gltf) => {
+        if (cancelled) {
+          disposeObject3D(gltf.scene);
+          return;
+        }
+        const loadedScene = gltf.scene;
+        loadedScene.traverse((obj) => {
+          const match = obj.name.match(/^layer_(\d+)_/);
+          if (match) {
+            parsedLayers.push({
+              index: Number(match[1]),
+              baseY: obj.position.y,
+              object: obj,
+            });
+          }
+          if ((obj as THREE.Mesh).isMesh) {
+            const mesh = obj as THREE.Mesh;
+            const mats = Array.isArray(mesh.material)
+              ? mesh.material
+              : [mesh.material];
+            for (const m of mats) {
+              if (m && "wireframe" in m) {
+                trackedMaterials.push(m as THREE.MeshStandardMaterial);
+              }
+            }
+          }
+        });
+        dishRoot.add(loadedScene);
+        setModelReady(true);
+        scheduleTick();
+      },
+      () => {
+        if (!cancelled) {
+          setWebglFailed(true);
+        }
+      }
+    );
+
+    const prefersReducedMotion =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let lastTime = performance.now();
+
     let rafId = 0;
+    let isRunning = false;
+    let viewportActive = true;
+    let explodeT = explodedRef.current ? 1 : 0;
+    let xrayApplied = false;
+    let lastTime = performance.now();
+    let elapsed = 0;
+    let dirtyFrames = 4;
+
+    const pauseCtrl = createViewportPauseController(container, (active) => {
+      viewportActive = active;
+      if (active) {
+        dirtyFrames = Math.max(dirtyFrames, 2);
+        scheduleTick();
+      } else {
+        stopTick();
+      }
+    });
+    viewportActive = pauseCtrl.isActive();
+
+    function stopTick() {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      isRunning = false;
+    }
+
+    function scheduleTick() {
+      if (cancelled || !viewportActive || isRunning) return;
+      lastTime = performance.now();
+      isRunning = true;
+      rafId = requestAnimationFrame(tick);
+    }
+
+    requestRenderRef.current = () => {
+      dirtyFrames = Math.max(dirtyFrames, 12);
+      scheduleTick();
+    };
+
+    const handleControlChange = () => {
+      dirtyFrames = Math.max(dirtyFrames, 6);
+      scheduleTick();
+    };
+    controls.addEventListener("change", handleControlChange);
+
+    const unbindKeys = bindAccessibleOrbitControls(
+      container,
+      camera,
+      controls,
+      initialPos,
+      initialTarget,
+      () => {
+        dirtyFrames = Math.max(dirtyFrames, 6);
+        scheduleTick();
+      }
+    );
 
     const ro = new ResizeObserver(() => {
-      if (!container) return;
       const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      dirtyFrames = Math.max(dirtyFrames, 2);
+      scheduleTick();
     });
     ro.observe(container);
 
     const tick = (now: number) => {
-      rafId = requestAnimationFrame(tick);
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      rafId = 0;
+      isRunning = false;
+      if (cancelled || !viewportActive) return;
+
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
-
-      if (spinRef.current && !reducedMotion) {
-        dish.group.rotation.y += dt * 0.42;
-      }
-
-      if (appliedXray !== xrayRef.current) {
-        appliedXray = xrayRef.current;
-        dish.group.traverse((obj) => {
-          const mesh = obj as THREE.Mesh;
-          if (!mesh.isMesh) return;
-          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-          mats.forEach((mat) => {
-            const std = mat as THREE.MeshStandardMaterial;
-            if (!std || !("wireframe" in std)) return;
-            if (!std.userData.__origSaved) {
-              std.userData.__origSaved = true;
-              std.userData.__wire = Boolean(std.wireframe);
-              std.userData.__emissive = std.emissive ? std.emissive.getHex() : 0x000000;
-              std.userData.__emissiveIntensity = std.emissiveIntensity ?? 0;
-              std.userData.__opacity = std.opacity ?? 1;
-              std.userData.__transparent = Boolean(std.transparent);
-            }
-            if (appliedXray) {
-              std.wireframe = true;
-              if (std.emissive) {
-                std.emissive.setHex(0x22d3a6);
-                std.emissiveIntensity = 0.85;
-              }
-              std.transparent = true;
-              std.opacity = 0.78;
-            } else {
-              std.wireframe = Boolean(std.userData.__wire);
-              if (std.emissive) {
-                std.emissive.setHex(Number(std.userData.__emissive ?? 0));
-                std.emissiveIntensity = Number(std.userData.__emissiveIntensity ?? 0);
-              }
-              std.transparent = Boolean(std.userData.__transparent);
-              std.opacity = Number(std.userData.__opacity ?? 1);
-            }
-            std.needsUpdate = true;
-          });
-        });
-      }
+      elapsed += dt;
 
       const targetExplode = explodedRef.current ? 1 : 0;
-      explodeProgress += (targetExplode - explodeProgress) * Math.min(1, dt * 6);
-      dish.layers.forEach((layer, idx) => {
-        const baseY = Number(layer.userData.baseY ?? 0);
-        layer.position.y = baseY + explodeProgress * idx * 0.34;
-      });
-
-      auraGroup.visible = auraRef.current;
-      if (auraGroup.visible) {
-        outerRing.rotation.z += dt * 0.35;
-        innerRing.rotation.z -= dt * 0.5;
-        ringMat.opacity = 0.45 + Math.sin(now * 0.003) * 0.2;
+      const explodeDelta = Math.abs(targetExplode - explodeT);
+      if (explodeDelta > 0.002) {
+        explodeT += (targetExplode - explodeT) * Math.min(1, dt * 8);
+      } else {
+        explodeT = targetExplode;
       }
 
-      if (dish.steam) {
-        dish.steam.update(dt, config?.steamIntensity ?? 0.65);
+      for (const layer of parsedLayers) {
+        layer.object.position.y = layer.baseY + explodeT * layer.index * 0.42;
       }
 
-      controls.update();
+      const wantXray = xrayRef.current;
+      if (wantXray !== xrayApplied) {
+        xrayApplied = wantXray;
+        for (const m of trackedMaterials) {
+          m.wireframe = wantXray;
+        }
+      }
+
+      const shouldSpin = spinRef.current && !prefersReducedMotion;
+      if (shouldSpin) {
+        dishRoot.rotation.y += dt * 0.42;
+      }
+
+      thermalRingMat.opacity = auraRef.current
+        ? shouldSpin
+          ? 0.45 + Math.sin(elapsed * 2.5) * 0.14
+          : 0.52
+        : 0;
+      thermalRing.scale.setScalar(
+        auraRef.current ? 1 + (shouldSpin ? Math.sin(elapsed * 2) * 0.03 : 0) : 0.9
+      );
+
+      const controlsChanged = controls.update();
       renderer.render(scene, camera);
+
+      if (dirtyFrames > 0) dirtyFrames -= 1;
+
+      const needsAnotherFrame =
+        shouldSpin || explodeDelta > 0.002 || controlsChanged || dirtyFrames > 0;
+      if (needsAnotherFrame) {
+        scheduleTick();
+      }
     };
 
-    rafId = requestAnimationFrame(tick);
+    scheduleTick();
 
     return () => {
-      cancelAnimationFrame(rafId);
+      cancelled = true;
+      stopTick();
+      requestRenderRef.current = null;
+      controls.removeEventListener("change", handleControlChange);
+      unbindKeys();
+      pauseCtrl.dispose();
       ro.disconnect();
       controls.dispose();
+      disposeEnv();
       disposeObject3D(scene);
-      renderer.dispose();
+      disposeSafeRenderer(renderer);
+      slotRelease();
     };
-  }, [modelType, config, targetTempC, compact]);
+  }, [uid, modelType, targetTempC, config?.accentColor, evicted, mountRevision]);
 
-  if (webglFailed) {
-    return (
-      <div
-        className={`${heightClass} w-full rounded-2xl border border-white/10 bg-[#111319] flex flex-col items-center justify-center p-6 text-center`}
-      >
-        <div className="text-xs font-mono-tech uppercase tracking-widest text-[#ff6b2c]">
-          3D Culinary Model ({modelType})
-        </div>
-        <p className="mt-2 text-sm text-[#b7b3a8]">
-          Target Core Temperature: {targetTempC}°C
-        </p>
-      </div>
-    );
-  }
+  const layerSummary = config?.explodedLayers?.length
+    ? config.explodedLayers.join(", ")
+    : `${modelType} culinary assembly`;
 
   return (
     <div
-      ref={containerRef}
-      className={`${heightClass} w-full relative overflow-hidden rounded-2xl cursor-grab active:cursor-grabbing`}
-      aria-label={`Interactive 3D model of ${modelType} dish`}
-    />
+      className={`${heightClass} w-full relative overflow-hidden rounded-2xl border border-white/10 bg-[#0b0e16]`}
+    >
+      <p id={descId} className="sr-only">
+        {`3D interactive dish specimen for ${dishName || modelType}. Layers: ${layerSummary}. Target serving temperature ${targetTempC} degrees Celsius. State: ${exploded ? "exploded view" : "assembled"}, ${wireframeXray ? "wireframe X-ray enabled" : "solid studio PBR material"}. Use arrow keys to orbit, plus and minus to zoom, 0 to reset view.`}
+      </p>
+
+      {/* Instant studio poster layer until GLTF renders, or on WebGL fallback / eviction */}
+      <div
+        className={`absolute inset-0 transition-opacity duration-300 ${
+          modelReady && !webglFailed && !evicted ? "opacity-0 pointer-events-none" : "opacity-100"
+        }`}
+      >
+        <Image
+          src={posterUrl}
+          alt={`${dishName || modelType} 3D studio render`}
+          fill
+          sizes="(max-width: 768px) 100vw, 50vw"
+          className="object-cover"
+          priority={false}
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#08090c]/85 via-transparent to-transparent" />
+      </div>
+
+      {/* Live WebGL Viewport */}
+      {!webglFailed && !evicted && (
+        <div
+          ref={containerRef}
+          tabIndex={0}
+          role="region"
+          aria-label={`3D Specimen Viewer: ${dishName || modelType}`}
+          aria-describedby={descId}
+          className="absolute inset-0 cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-[#22d3a6]"
+        />
+      )}
+
+      {/* Evicted notice (single live WebGL context guard) */}
+      {evicted && !webglFailed && (
+        <div className="absolute bottom-3 left-3 right-3 z-10 flex items-center justify-between gap-2 rounded-xl border border-white/15 bg-[#08090c]/90 px-3 py-2 backdrop-blur-md">
+          <span className="font-mono-tech text-[11px] text-[#b7b3a8]">
+            Studio poster active (another 3D viewport is live)
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setEvicted(false);
+              setMountRevision((v) => v + 1);
+            }}
+            className="min-h-[32px] rounded-lg bg-[#ff6b2c] px-3 py-1 text-xs font-semibold text-[#08090c] hover:bg-[#ff7f47] cursor-pointer"
+          >
+            Activate 3D
+          </button>
+        </div>
+      )}
+
+      {/* Accessible Telemetry HUD */}
+      {!compact && !evicted && (
+        <div className="pointer-events-none absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2">
+          <span className="rounded-lg border border-white/12 bg-[#08090c]/85 px-2.5 py-1 font-mono-tech text-[11px] text-[#f5f1e8]">
+            {modelType.toUpperCase()} • {targetTempC}°C TARGET
+          </span>
+          <span className="rounded-lg border border-white/12 bg-[#08090c]/85 px-2.5 py-1 font-mono-tech text-[11px] text-[#b7b3a8]">
+            Drag / Arrows Orbit • +/- Zoom
+          </span>
+        </div>
+      )}
+    </div>
   );
 }

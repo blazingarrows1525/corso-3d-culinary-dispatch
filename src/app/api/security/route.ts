@@ -11,34 +11,35 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request);
   if (!auth.ok) return auth.response;
 
-  const db = getDb();
-  const sessions = db
-    .prepare(
-      `SELECT id, user_agent, ip_address, expires_at, revoked_at, created_at
-       FROM sessions
-       WHERE user_id = ?
-       ORDER BY created_at DESC
-       LIMIT 15`
-    )
-    .all(auth.user.id)
-    .map((s) => ({
-      id: String(s.id),
-      isCurrent: String(s.id) === auth.sessionId,
-      userAgent: s.user_agent ? String(s.user_agent) : "unknown",
-      ipAddress: s.ip_address ? String(s.ip_address) : "127.0.0.1",
-      expiresAt: String(s.expires_at),
-      revokedAt: s.revoked_at ? String(s.revoked_at) : null,
-      createdAt: String(s.created_at),
-    }));
+  const db = await getDb();
+  const sessionRows = await db.all(
+    `SELECT id, user_agent, ip_address, expires_at, revoked_at, created_at
+     FROM sessions
+     WHERE user_id = ?
+     ORDER BY created_at DESC
+     LIMIT 15`,
+    auth.user.id
+  );
+  const sessions = sessionRows.map((s) => ({
+    id: String(s.id),
+    isCurrent: String(s.id) === auth.sessionId,
+    userAgent: s.user_agent ? String(s.user_agent) : "unknown",
+    ipAddress: s.ip_address ? String(s.ip_address) : "127.0.0.1",
+    expiresAt: String(s.expires_at),
+    revokedAt: s.revoked_at ? String(s.revoked_at) : null,
+    createdAt: String(s.created_at),
+  }));
 
-  const auditLogs = listAuditLogsForViewer(auth.user);
+  const auditLogs = await listAuditLogsForViewer(auth.user);
 
   // GDPR Data Subject Export
   if (request.nextUrl.searchParams.get("export") === "1") {
-    const orders = listOrdersForViewer(auth.user);
-    const threads = listChatThreadsForViewer(auth.user);
+    const [orders, threads] = await Promise.all([
+      listOrdersForViewer(auth.user),
+      listChatThreadsForViewer(auth.user),
+    ]);
 
-    recordAuditLog({
+    await recordAuditLog({
       userId: auth.user.id,
       action: "GDPR_DATA_EXPORTED",
       resourceType: "user",
@@ -94,15 +95,16 @@ export async function DELETE(request: NextRequest) {
   const auth = await requireAuth(request);
   if (!auth.ok) return auth.response;
 
-  const db = getDb();
+  const db = await getDb();
   const nowIso = new Date().toISOString();
-  const res = db
-    .prepare(
-      `UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND id != ? AND revoked_at IS NULL`
-    )
-    .run(nowIso, auth.user.id, auth.sessionId);
+  const res = await db.run(
+    `UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND id != ? AND revoked_at IS NULL`,
+    nowIso,
+    auth.user.id,
+    auth.sessionId
+  );
 
-  recordAuditLog({
+  await recordAuditLog({
     userId: auth.user.id,
     action: "SESSIONS_REVOKED_OTHER",
     resourceType: "session",

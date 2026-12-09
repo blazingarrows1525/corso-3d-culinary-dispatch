@@ -15,6 +15,8 @@ export interface PublicUser {
   defaultAddress: string;
   defaultLat: number;
   defaultLng: number;
+  isSandbox?: boolean;
+  sandboxId?: string | null;
   createdAt: string;
 }
 
@@ -194,6 +196,10 @@ export interface OrderRecord {
   deliveryLng: number;
   deliveryOtp?: string; // Only returned to customer owner or admin
   otpVerified: boolean;
+  otpAttempts?: number;
+  otpLocked?: boolean;
+  isSandbox?: boolean;
+  sandboxId?: string | null;
   sealCode: string;
   sealIntact: boolean;
   targetTempC: number;

@@ -137,6 +137,10 @@ export function restaurantJsonLd(restaurant: Restaurant) {
   };
 }
 
+export function serializeJsonLd(payload: unknown): string {
+  return JSON.stringify(payload).replace(/</g, "\\u003c");
+}
+
 export function breadcrumbListJsonLd(
   items: Array<{ name: string; path: string }>
 ) {

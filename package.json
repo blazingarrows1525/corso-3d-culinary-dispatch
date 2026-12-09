@@ -11,12 +11,16 @@
     "start": "next start",
     "lint": "eslint",
     "test": "tsx --test tests/security-and-domain.test.ts",
+    "db:seed": "tsx scripts/seed.ts",
+    "build:3d": "node scripts/build-food-glb.mjs",
     "ml:gate": "python ml/train_and_gate.py"
   },
   "dependencies": {
     "@types/three": "^0.187.0",
+    "@vercel/functions": "^3.12.2",
     "lucide-react": "^1.88.0",
     "next": "16.5.0",
+    "pg": "^8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "three": "^0.187.0",
@@ -25,6 +29,7 @@
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^10",
