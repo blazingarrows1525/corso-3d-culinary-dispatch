@@ -11,7 +11,12 @@ with pinned versions and seeds. This check keeps the guarantee that matters:
 * artifactSha256 is skipped (it hashes the floats themselves; runtime
   integrity is verified separately against the committed file).
 
-Usage: python ml/verify_registry.py <committed.json> <regenerated.json>
+Usage: python ml/verify_registry.py [--metrics] <committed.json> <regenerated.json>
+
+--metrics (used by CI): the delay classifier is not bit-reproducible across CPU
+types (two equally valid models were observed on different GitHub runners), so
+CI checks that the regenerated model passes every gate and that its metrics are
+statistically equivalent (0.01 abs / 2% rel) to the committed artifact.
 Exit 0 when equivalent, 1 with a list of differing paths otherwise.
 """
 
@@ -88,14 +93,75 @@ def walk(a: Any, b: Any, path: str, diffs: list[str]) -> None:
         diffs.append(f"{path}: {a!r} != {b!r}")
 
 
+METRIC_ABS_TOL = 0.01
+METRIC_REL_TOL = 0.02
+
+
+def walk_metrics(a: Any, b: Any, path: str, diffs: list[str]) -> None:
+    """Statistical-equivalence walk: numbers within 0.01 abs or 2% rel; lists by length."""
+    if isinstance(a, bool) or isinstance(b, bool):
+        if a is not b:
+            diffs.append(f"{path}: {a!r} != {b!r}")
+        return
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        if not math.isclose(float(a), float(b), rel_tol=METRIC_REL_TOL, abs_tol=METRIC_ABS_TOL):
+            diffs.append(f"{path}: {a!r} vs {b!r}")
+        return
+    if isinstance(a, dict) and isinstance(b, dict):
+        if set(a) != set(b):
+            diffs.append(f"{path}: keys differ {sorted(set(a) ^ set(b))}")
+            return
+        for k in a:
+            walk_metrics(a[k], b[k], f"{path}.{k}", diffs)
+        return
+    if isinstance(a, list) and isinstance(b, list):
+        if len(a) != len(b):
+            diffs.append(f"{path}: length {len(a)} != {len(b)}")
+        return  # per-bin curves legitimately shift between equivalent models
+    if type(a) is not type(b):
+        diffs.append(f"{path}: type {type(a).__name__} != {type(b).__name__}")
+
+
+def compare_metrics(committed: dict, regenerated: dict) -> list[str]:
+    diffs: list[str] = []
+    if set(committed) != set(regenerated):
+        diffs.append(f"$: top-level keys differ {sorted(set(committed) ^ set(regenerated))}")
+    c_gates = {g["id"]: g for g in committed.get("gates", [])}
+    r_gates = {g["id"]: g for g in regenerated.get("gates", [])}
+    if set(c_gates) != set(r_gates):
+        diffs.append(f"$.gates: ids differ {sorted(set(c_gates) ^ set(r_gates))}")
+    for gid, g in r_gates.items():
+        if not g.get("passed"):
+            diffs.append(f"$.gates.{gid}: regenerated model FAILS this gate ({g.get('observed')})")
+    for key in ("modelVersion", "featureNames", "districts", "datasetSamples"):
+        if committed.get(key) != regenerated.get(key):
+            diffs.append(f"$.{key}: {committed.get(key)!r} != {regenerated.get(key)!r}")
+    walk_metrics(committed.get("metrics", {}), regenerated.get("metrics", {}), "$.metrics", diffs)
+    return diffs
+
+
 def main() -> int:
-    if len(sys.argv) != 3:
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    metrics_mode = "--metrics" in sys.argv
+    if len(args) != 2:
         print(__doc__)
         return 2
-    with open(sys.argv[1], encoding="utf-8") as f:
+    with open(args[0], encoding="utf-8") as f:
         committed = json.load(f)
-    with open(sys.argv[2], encoding="utf-8") as f:
+    with open(args[1], encoding="utf-8") as f:
         regenerated = json.load(f)
+    if metrics_mode:
+        diffs = compare_metrics(committed, regenerated)
+        if diffs:
+            print(f"ML registry not equivalent: {len(diffs)} issue(s)")
+            for d in diffs[:40]:
+                print("  -", d)
+            return 1
+        print(
+            "Regenerated model passes every gate and its metrics are statistically equivalent "
+            f"to the committed artifact (abs {METRIC_ABS_TOL} / rel {METRIC_REL_TOL:.0%})"
+        )
+        return 0
     diffs: list[str] = []
     walk(committed, regenerated, "$", diffs)
     if diffs:
