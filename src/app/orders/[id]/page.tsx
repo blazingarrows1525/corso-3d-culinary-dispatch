@@ -1,5 +1,7 @@
 "use client";
 
+import dynamic from "next/dynamic";
+import { ThermalPourGauge } from "@/components/orders/ThermalPourGauge";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -24,12 +26,23 @@ import {
   XCircle,
 } from "lucide-react";
 import { useCorso } from "@/components/providers/CorsoProvider";
-import {
-  OrderEvidence3D,
-  type Evidence3DViewMode,
-  type RouteCameraPreset,
+import type {
+  Evidence3DViewMode,
+  RouteCameraPreset,
 } from "@/components/three/OrderEvidence3D";
 import type { OrderRecord, OrderStatus } from "@/lib/types";
+
+const LazyOrderEvidence3D = dynamic(
+  () => import("@/components/three/OrderEvidence3D").then((m) => m.OrderEvidence3D),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-[360px] sm:h-[430px] w-full rounded-2xl border border-white/10 bg-[#090b10] flex items-center justify-center font-mono-tech text-xs text-[#22d3a6]">
+        Loading 3D Visualistic Evidence...
+      </div>
+    ),
+  }
+);
 
 const PIPELINE: OrderStatus[] = [
   "PLACED",
@@ -275,13 +288,10 @@ export default function OrderTrackerPage() {
   };
 
   const handleDemoCustomerLogin = async () => {
-    const res = await fetch("/api/auth/login", {
+    const res = await fetch("/api/auth/demo", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email: "customer@corso.delivery",
-        password: "CorsoUser!2026",
-      }),
+      body: JSON.stringify({ role: "customer" }),
     });
     if (res.ok) {
       await refreshUser();
@@ -338,9 +348,9 @@ export default function OrderTrackerPage() {
           <button
             type="button"
             onClick={handleDemoCustomerLogin}
-            className="rounded-xl bg-[#ff6b2c] px-5 py-3 text-sm font-semibold text-[#08090c] hover:bg-[#ff7f47] cursor-pointer"
+            className="rounded-xl bg-[#ff6b2c] px-5 py-3 text-sm font-semibold text-[#08090c] hover:bg-[#ff7f47] min-h-[44px] cursor-pointer"
           >
-            1-Click Demo Customer (Maya Lin)
+            1-Click Sandboxed Demo Customer
           </button>
           <Link
             href="/auth"
@@ -469,7 +479,7 @@ export default function OrderTrackerPage() {
                         ? "text-[#ff6b2c] font-bold"
                         : done
                           ? "text-[#22d3a6]"
-                          : "text-[#7b7973]"
+                          : "text-[#b0aca0]"
                     }`}
                   >
                     {st.replace("_", " ")}
@@ -481,10 +491,19 @@ export default function OrderTrackerPage() {
         </div>
       )}
 
+      {/* Pour Scroll on live data: liquid level = route progress */}
+      <ThermalPourGauge
+        progressPct={order.progressPct}
+        currentTempC={order.currentTempC}
+        targetTempC={order.targetTempC}
+        status={order.status}
+        etaMinutes={order.estimatedMinutesLeft}
+      />
+
       {/* KPI Telemetry Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4">
-          <div className="text-[10px] font-mono-tech uppercase text-[#7b7973]">
+          <div className="text-[10px] font-mono-tech uppercase text-[#b0aca0]">
             ETA Countdown
           </div>
           <div className="mt-1 font-mono-tech text-xl font-bold text-[#f5f1e8]">
@@ -500,7 +519,7 @@ export default function OrderTrackerPage() {
         </div>
 
         <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4">
-          <div className="text-[10px] font-mono-tech uppercase text-[#7b7973]">
+          <div className="text-[10px] font-mono-tech uppercase text-[#b0aca0]">
             Thermal Chamber
           </div>
           <div className="mt-1 font-mono-tech text-xl font-bold text-[#ff6b2c]">
@@ -512,7 +531,7 @@ export default function OrderTrackerPage() {
         </div>
 
         <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4">
-          <div className="text-[10px] font-mono-tech uppercase text-[#7b7973]">
+          <div className="text-[10px] font-mono-tech uppercase text-[#b0aca0]">
             Gyro Stability
           </div>
           <div className="mt-1 font-mono-tech text-xl font-bold text-[#22d3a6]">
@@ -524,7 +543,7 @@ export default function OrderTrackerPage() {
         </div>
 
         <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4">
-          <div className="text-[10px] font-mono-tech uppercase text-[#7b7973]">
+          <div className="text-[10px] font-mono-tech uppercase text-[#b0aca0]">
             NFC Smart Seal
           </div>
           <div className="mt-1 font-mono-tech text-base font-bold text-[#f5f1e8]">
@@ -536,7 +555,7 @@ export default function OrderTrackerPage() {
         </div>
 
         <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4">
-          <div className="text-[10px] font-mono-tech uppercase text-[#7b7973]">
+          <div className="text-[10px] font-mono-tech uppercase text-[#b0aca0]">
             Crypto Chain
           </div>
           <div className="mt-1 font-mono-tech text-base font-bold text-[#22d3a6]">
@@ -548,7 +567,7 @@ export default function OrderTrackerPage() {
         </div>
 
         <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4">
-          <div className="text-[10px] font-mono-tech uppercase text-[#7b7973]">
+          <div className="text-[10px] font-mono-tech uppercase text-[#b0aca0]">
             Private Delivery PIN
           </div>
           <div className="mt-1 font-mono-tech text-xl font-bold text-[#f5b942]">
@@ -641,7 +660,7 @@ export default function OrderTrackerPage() {
                       key={preset}
                       type="button"
                       onClick={() => setCameraPreset(preset)}
-                      className={`rounded-lg px-2.5 py-1 font-mono-tech text-[10px] uppercase cursor-pointer ${
+                      className={`min-h-[32px] rounded-lg px-2.5 py-1 font-mono-tech text-[10px] uppercase cursor-pointer ${
                         cameraPreset === preset
                           ? "bg-[#22d3a6] text-[#08090c] font-bold"
                           : "text-[#b7b3a8] hover:text-white"
@@ -656,7 +675,7 @@ export default function OrderTrackerPage() {
           </div>
 
           {/* 3D WebGL Canvas */}
-          <OrderEvidence3D
+          <LazyOrderEvidence3D
             order={order}
             viewMode={viewMode}
             cameraPreset={cameraPreset}
@@ -684,7 +703,7 @@ export default function OrderTrackerPage() {
                   <button
                     type="button"
                     onClick={() => setScrubIdx(null)}
-                    className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 font-mono-tech text-[10px] text-[#22d3a6] hover:bg-white/10 cursor-pointer"
+                    className="min-h-[32px] rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 font-mono-tech text-[10px] text-[#22d3a6] hover:bg-white/10 cursor-pointer"
                   >
                     Return to Live Sync
                   </button>
@@ -704,8 +723,10 @@ export default function OrderTrackerPage() {
             </div>
           )}
 
-          {/* Live Demo Progression Bar */}
-          {order.status !== "DELIVERED" && order.status !== "CANCELLED" && (
+          {/* Live Demo Progression Bar (Admin or Sandbox Demo Orders only) */}
+          {(order.isSandbox || user?.role === "admin") &&
+            order.status !== "DELIVERED" &&
+            order.status !== "CANCELLED" && (
             <div className="rounded-2xl border border-white/10 bg-[#131722] p-4 flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-0.5">
                 <div className="font-mono-tech text-[10px] uppercase tracking-wider text-[#22d3a6]">
@@ -713,7 +734,7 @@ export default function OrderTrackerPage() {
                 </div>
                 <p className="text-xs text-[#b7b3a8]">
                   Advance stages in real time to observe 3D kitchen seal, route
-                  movement, thermal bars, and 3D LiDAR PoD capture.
+                  movement, thermal bars, and mandatory 6-digit OTP LiDAR PoD.
                 </p>
               </div>
 
@@ -721,11 +742,11 @@ export default function OrderTrackerPage() {
                 {order.status === "ARRIVING" && (
                   <input
                     type="text"
-                    maxLength={4}
+                    maxLength={6}
                     value={otpInput}
                     onChange={(e) => setOtpInput(e.target.value)}
-                    placeholder={`PIN (${order.deliveryOtp || "4 digits"})`}
-                    className="w-28 rounded-xl border border-[#f5b942]/45 bg-black/40 px-3 py-2 font-mono-tech text-xs text-[#f5f1e8] focus:outline-none"
+                    placeholder={`6-digit PIN (${order.deliveryOtp || "******"})`}
+                    className="w-36 rounded-xl border border-[#f5b942]/45 bg-black/40 px-3 py-2 font-mono-tech text-xs text-[#f5f1e8] focus:outline-none"
                   />
                 )}
                 <button
@@ -866,7 +887,7 @@ export default function OrderTrackerPage() {
                         className={`rounded-lg border px-2.5 py-1.5 text-xs cursor-pointer ${
                           rating >= n
                             ? "border-[#f5b942] bg-[#f5b942]/15 text-[#f5b942]"
-                            : "border-white/10 text-[#7b7973]"
+                            : "border-white/10 text-[#b0aca0]"
                         }`}
                       >
                         {n}★
@@ -973,7 +994,7 @@ export default function OrderTrackerPage() {
                     {ev.title}
                   </div>
                   <p className="text-[11px] text-[#b7b3a8]">{ev.detail}</p>
-                  <div className="font-mono-tech text-[10px] text-[#7b7973] truncate max-w-full">
+                  <div className="font-mono-tech text-[10px] text-[#b0aca0] truncate max-w-full">
                     HMAC: {ev.eventHash}
                   </div>
                 </div>

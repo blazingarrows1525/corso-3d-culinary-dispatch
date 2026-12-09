@@ -1,4 +1,4 @@
-name: CORSO CI, ML Promotion Gates & Lighthouse
+name: CORSO CI, Conformal ML Gates & Mobile Lighthouse
 
 on:
   push:
@@ -8,15 +8,32 @@ on:
 
 jobs:
   ml-gates:
-    name: Train & Verify 6 scikit-learn ML Gates
+    name: Train, Verify 7 Conformal ML Gates & Python-TS Parity
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
-      - run: python -m pip install --upgrade pip scikit-learn numpy
+          python-version: "3.10"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+      - run: python -m pip install --upgrade pip && python -m pip install -r ml/requirements.txt
+      - run: npm ci
+      - run: git show HEAD:src/lib/ml/model-registry.json > "$RUNNER_TEMP/committed-registry.json"
       - run: python ml/train_and_gate.py
+      - name: Upload regenerated ML registry (CI Linux build is the source of truth)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ml-model-registry
+          path: src/lib/ml/model-registry.json
+          retention-days: 14
+      - name: Verify regenerated ML registry matches the committed artifact (float tolerance, exact structure)
+        run: python ml/verify_registry.py "$RUNNER_TEMP/committed-registry.json" src/lib/ml/model-registry.json
+      - name: Verify 1,000-vector Python scikit-learn <-> TypeScript inference parity (< 1e-6)
+        run: npx tsx tests/ml-parity.mjs
 
   lint-test-build:
     name: Lint, Security/ML Unit Tests & Production Build
@@ -30,11 +47,17 @@ jobs:
           cache: "npm"
       - run: npm ci
       - run: npm run lint
+      - run: npx tsc --noEmit
       - run: npx tsx --test tests/security-and-domain.test.ts
-      - run: npm run build
+      - env:
+          NODE_ENV: production
+          CORSO_DB_PATH: ./data/corso.db
+          CORSO_SESSION_SECRET: ci-ephemeral-session-secret-minimum-32-chars-ok
+          CORSO_EVIDENCE_SECRET: ci-ephemeral-evidence-secret-minimum-32-chars-ok
+        run: npm run build
 
   lighthouse:
-    name: Lighthouse Web Vitals & SEO Gate
+    name: Mobile Lighthouse Web Vitals & A11y Gate
     runs-on: ubuntu-latest
     needs: lint-test-build
     steps:
@@ -44,7 +67,17 @@ jobs:
           node-version: "24"
           cache: "npm"
       - run: npm ci
-      - run: npm run build
+      - env:
+          CORSO_DB_PATH: ./data/corso.db
+          CORSO_SESSION_SECRET: ci-ephemeral-session-secret-minimum-32-chars-ok
+          CORSO_EVIDENCE_SECRET: ci-ephemeral-evidence-secret-minimum-32-chars-ok
+        run: |
+          npm run db:seed
+          npm run build
       - uses: treosh/lighthouse-ci-action@v12
+        env:
+          CORSO_DB_PATH: ./data/corso.db
+          CORSO_SESSION_SECRET: ci-ephemeral-session-secret-minimum-32-chars-ok
+          CORSO_EVIDENCE_SECRET: ci-ephemeral-evidence-secret-minimum-32-chars-ok
         with:
           configPath: ./lighthouserc.cjs

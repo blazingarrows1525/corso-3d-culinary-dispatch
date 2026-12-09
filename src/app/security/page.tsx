@@ -77,13 +77,10 @@ export default function SecurityCenterPage() {
   };
 
   const handleDemoLogin = async () => {
-    const res = await fetch("/api/auth/login", {
+    const res = await fetch("/api/auth/demo", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email: "customer@corso.delivery",
-        password: "CorsoUser!2026",
-      }),
+      body: JSON.stringify({ role: "customer" }),
     });
     if (res.ok) await refreshUser();
   };
@@ -225,7 +222,7 @@ export default function SecurityCenterPage() {
                       {s.revokedAt ? "REVOKED" : "ACTIVE"}
                     </span>
                   </div>
-                  <div className="text-[11px] text-[#7b7973] truncate">
+                  <div className="text-[11px] text-[#b0aca0] truncate">
                     {s.ipAddress} • {s.userAgent}
                   </div>
                 </div>
@@ -260,7 +257,7 @@ export default function SecurityCenterPage() {
                     >
                       {log.status.toUpperCase()}
                     </div>
-                    <div className="text-[#7b7973]">
+                    <div className="text-[#b0aca0]">
                       {new Date(log.createdAt).toLocaleTimeString()}
                     </div>
                   </div>

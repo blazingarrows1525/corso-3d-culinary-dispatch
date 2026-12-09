@@ -19,7 +19,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "Invalid promo request" }, { status: 422 });
   }
 
-  const promo = getPromoByCode(parsed.data.code);
+  const promo = await getPromoByCode(parsed.data.code);
   if (!promo) {
     return Response.json({ valid: false, error: "Promo code not found or expired." }, { status: 404 });
   }
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const res = calculateDiscountCents(
+  const res = await calculateDiscountCents(
     promo.code,
     parsed.data.subtotalCents,
     parsed.data.deliveryFeeCents

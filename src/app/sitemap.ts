@@ -4,7 +4,7 @@ import { canonicalUrl } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
-export default function sitemap(): MetadataRoute.Sitemap {
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const now = new Date();
   const staticRoutes: Array<{ path: string; priority: number; freq: "daily" | "weekly" }> = [
     { path: "/", priority: 1.0, freq: "daily" },
@@ -17,7 +17,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
 
   let restaurantEntries: MetadataRoute.Sitemap = [];
   try {
-    restaurantEntries = listRestaurants().map((r) => ({
+    restaurantEntries = (await listRestaurants()).map((r) => ({
       url: canonicalUrl(`/restaurants/${r.slug}`),
       lastModified: now,
       changeFrequency: "daily",

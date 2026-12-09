@@ -20,7 +20,7 @@ export async function GET(
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  const { order, forbidden } = getOrderByIdForViewer(id, auth.user);
+  const { order, forbidden } = await getOrderByIdForViewer(id, auth.user);
   if (forbidden) {
     return Response.json({ error: "Access denied to this order" }, { status: 403 });
   }
@@ -49,7 +49,7 @@ export async function PATCH(
   }
 
   const { id } = await context.params;
-  const res = rateOrderForCustomer(
+  const res = await rateOrderForCustomer(
     id,
     auth.user,
     parsed.data.rating,
@@ -69,7 +69,7 @@ export async function DELETE(
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  const res = cancelOrderForUser(id, auth.user, getClientIp(request));
+  const res = await cancelOrderForUser(id, auth.user, getClientIp(request));
   if (res.error) {
     return Response.json({ error: res.error }, { status: res.statusCode || 400 });
   }

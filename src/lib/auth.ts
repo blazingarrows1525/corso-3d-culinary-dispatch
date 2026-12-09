@@ -1,20 +1,30 @@
+import { ipAddress } from "@vercel/functions";
 import { cookies } from "next/headers";
 import type { NextRequest } from "next/server";
 import crypto from "node:crypto";
 import { getDb } from "./db";
-import { sha256Hex, signSessionToken, verifySessionToken } from "./security";
+import {
+  sha256Hex,
+  signSessionToken,
+  validateSecretsConfigured,
+  verifySessionToken,
+} from "./security";
 import type { PublicUser, UserRole } from "./types";
 
 export const SESSION_COOKIE_NAME = "corso_session";
+export const SANDBOX_COOKIE_NAME = "corso_sandbox_id";
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 
 export function getClientIp(request?: Request | NextRequest): string {
   if (!request) return "127.0.0.1";
-  const fwd = request.headers.get("x-forwarded-for");
-  if (fwd) {
-    return fwd.split(",")[0]?.trim() || "127.0.0.1";
+  const vercelIp = request.headers.get("x-vercel-forwarded-for");
+  if (vercelIp) {
+    return vercelIp.split(",")[0]?.trim() || "unknown";
   }
-  return request.headers.get("x-real-ip") || "127.0.0.1";
+  if (process.env.VERCEL) {
+    return ipAddress(request) || "unknown";
+  }
+  return request.headers.get("x-real-ip") || "local-loopback";
 }
 
 export function mapUserRow(row: Record<string, unknown>): PublicUser {
@@ -28,11 +38,13 @@ export function mapUserRow(row: Record<string, unknown>): PublicUser {
     defaultAddress: String(row.default_address),
     defaultLat: Number(row.default_lat),
     defaultLng: Number(row.default_lng),
+    isSandbox: Boolean(row.is_sandbox),
+    sandboxId: row.sandbox_id ? String(row.sandbox_id) : null,
     createdAt: String(row.created_at),
   };
 }
 
-export function recordAuditLog(params: {
+export async function recordAuditLog(params: {
   userId?: string | null;
   action: string;
   resourceType: string;
@@ -40,13 +52,12 @@ export function recordAuditLog(params: {
   ipAddress?: string | null;
   status: "success" | "denied" | "error";
   detail?: string;
-}): void {
+}): Promise<void> {
   try {
-    const db = getDb();
-    db.prepare(
+    const db = await getDb();
+    await db.run(
       `INSERT INTO audit_logs (id, user_id, action, resource_type, resource_id, ip_address, status, detail, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       `aud-${crypto.randomUUID()}`,
       params.userId ?? null,
       params.action,
@@ -62,11 +73,11 @@ export function recordAuditLog(params: {
   }
 }
 
-export function createSessionForUser(
+export async function createSessionForUser(
   user: PublicUser,
   request?: Request | NextRequest
-): { token: string; sessionId: string; expiresAt: string } {
-  const db = getDb();
+): Promise<{ token: string; sessionId: string; expiresAt: string }> {
+  const db = await getDb();
   const sessionId = `ses-${crypto.randomUUID()}`;
   const now = Date.now();
   const expMs = now + SESSION_TTL_MS;
@@ -78,10 +89,9 @@ export function createSessionForUser(
     exp: expMs,
   });
 
-  db.prepare(
+  await db.run(
     `INSERT INTO sessions (id, user_id, token_hash, user_agent, ip_address, expires_at, revoked_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, NULL, ?)`
-  ).run(
+     VALUES (?, ?, ?, ?, ?, ?, NULL, ?)`,
     sessionId,
     user.id,
     sha256Hex(token),
@@ -94,33 +104,15 @@ export function createSessionForUser(
   return { token, sessionId, expiresAt };
 }
 
-export function revokeSessionByToken(token: string): void {
+export async function revokeSessionByToken(token: string): Promise<void> {
   const payload = verifySessionToken(token);
   if (!payload) return;
-  const db = getDb();
-  const nowIso = new Date().toISOString();
-  const res = db
-    .prepare(`UPDATE sessions SET revoked_at = ? WHERE id = ?`)
-    .run(nowIso, payload.sid);
-
-  if (process.env.VERCEL && res.changes === 0) {
-    // Record revocation tombstone on this serverless instance even if created on another lambda
-    try {
-      db.prepare(
-        `INSERT OR REPLACE INTO sessions (id, user_id, token_hash, user_agent, ip_address, expires_at, revoked_at, created_at)
-         VALUES (?, ?, ?, 'revoked-sentinel', '127.0.0.1', ?, ?, ?)`
-      ).run(
-        payload.sid,
-        payload.uid,
-        sha256Hex(token),
-        new Date(payload.exp).toISOString(),
-        nowIso,
-        nowIso
-      );
-    } catch {
-      // Ignore FK violation if synthetic uid doesn't exist locally
-    }
-  }
+  const db = await getDb();
+  await db.run(
+    `UPDATE sessions SET revoked_at = ? WHERE id = ?`,
+    new Date().toISOString(),
+    payload.sid
+  );
 }
 
 export async function getSessionContext(request?: NextRequest | Request): Promise<{
@@ -150,52 +142,31 @@ export async function getSessionContext(request?: NextRequest | Request): Promis
   }
 
   if (!rawToken) return null;
+  validateSecretsConfigured();
   const verified = verifySessionToken(rawToken);
   if (!verified) return null;
 
-  const db = getDb();
-  let sess = db
-    .prepare(
-      `SELECT id, user_id, expires_at, revoked_at, token_hash FROM sessions WHERE id = ?`
-    )
-    .get(verified.sid);
+  const db = await getDb();
+  const row = await db.get<Record<string, unknown>>(
+    `SELECT
+       s.id AS _sess_id,
+       s.expires_at AS _sess_expires_at,
+       s.revoked_at AS _sess_revoked_at,
+       s.token_hash AS _sess_token_hash,
+       u.*
+     FROM sessions s
+     JOIN users u ON u.id = s.user_id
+     WHERE s.id = ?`,
+    verified.sid
+  );
 
-  if (sess && sess.revoked_at !== null) return null;
-
-  if (!sess && process.env.VERCEL) {
-    // Cross-lambda stateless continuity on Vercel serverless using shared HMAC secret
-    if (verified.exp <= Date.now()) return null;
-    const ownerRow = db
-      .prepare(`SELECT id FROM users WHERE id = ?`)
-      .get(verified.uid);
-    if (!ownerRow) return null;
-    const expIso = new Date(verified.exp).toISOString();
-    const nowIso = new Date().toISOString();
-    db.prepare(
-      `INSERT OR IGNORE INTO sessions (id, user_id, token_hash, user_agent, ip_address, expires_at, revoked_at, created_at)
-       VALUES (?, ?, ?, 'vercel-lambda', '0.0.0.0', ?, NULL, ?)`
-    ).run(verified.sid, verified.uid, sha256Hex(rawToken), expIso, nowIso);
-    sess = {
-      id: verified.sid,
-      user_id: verified.uid,
-      expires_at: expIso,
-      revoked_at: null,
-      token_hash: sha256Hex(rawToken),
-    };
-  }
-
-  if (!sess || sess.revoked_at !== null) return null;
-  if (Date.parse(String(sess.expires_at)) <= Date.now()) return null;
-  if (String(sess.token_hash) !== sha256Hex(rawToken)) return null;
-
-  const userRow = db
-    .prepare(`SELECT * FROM users WHERE id = ?`)
-    .get(String(sess.user_id));
-  if (!userRow) return null;
+  if (!row || row._sess_revoked_at !== null) return null;
+  if (Date.parse(String(row._sess_expires_at)) <= Date.now()) return null;
+  if (String(row._sess_token_hash) !== sha256Hex(rawToken)) return null;
 
   return {
-    user: mapUserRow(userRow),
-    sessionId: String(sess.id),
+    user: mapUserRow(row),
+    sessionId: String(row._sess_id),
   };
 }
 
@@ -207,6 +178,43 @@ export function sessionCookieOptions(expiresAt: string) {
     secure: process.env.NODE_ENV === "production",
     path: "/",
     expires: new Date(expiresAt),
+  };
+}
+
+export async function checkSharedRateLimit(
+  key: string,
+  limit: number,
+  windowMs: number
+): Promise<{ allowed: boolean; remaining: number; retryAfterSec: number }> {
+  const db = await getDb();
+  const now = Date.now();
+  const nextReset = now + windowMs;
+  const row = await db.get<{ count: number | string; reset_at: number | string }>(
+    `INSERT INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?)
+     ON CONFLICT (key) DO UPDATE SET
+       count = CASE WHEN rate_limits.reset_at <= ? THEN 1 ELSE rate_limits.count + 1 END,
+       reset_at = CASE WHEN rate_limits.reset_at <= ? THEN ? ELSE rate_limits.reset_at END
+     RETURNING count, reset_at`,
+    key,
+    nextReset,
+    now,
+    now,
+    nextReset
+  );
+
+  const countNum = Number(row?.count ?? 1);
+  const resetAt = Number(row?.reset_at ?? nextReset);
+  if (countNum > limit) {
+    return {
+      allowed: false,
+      remaining: 0,
+      retryAfterSec: Math.max(1, Math.ceil((resetAt - now) / 1000)),
+    };
+  }
+  return {
+    allowed: true,
+    remaining: Math.max(0, limit - countNum),
+    retryAfterSec: 0,
   };
 }
 
@@ -231,19 +239,21 @@ export async function requireAuth(
   }
 
   if (allowedRoles && !allowedRoles.includes(ctx.user.role)) {
-    recordAuditLog({
+    await recordAuditLog({
       userId: ctx.user.id,
-      action: "RBAC_ACCESS_DENIED",
-      resourceType: "api",
+      action: "RBAC_FORBIDDEN",
+      resourceType: "endpoint",
       resourceId: new URL(request.url).pathname,
       ipAddress: ip,
       status: "denied",
-      detail: `Role ${ctx.user.role} attempted restricted endpoint requiring [${allowedRoles.join(", ")}]`,
+      detail: `Role '${ctx.user.role}' attempted restricted action.`,
     });
     return {
       ok: false,
       response: Response.json(
-        { error: "Insufficient permissions for this operation." },
+        {
+          error: `Forbidden: requires role ${allowedRoles.join(" or ")}. Current role: ${ctx.user.role}.`,
+        },
         { status: 403 }
       ),
     };

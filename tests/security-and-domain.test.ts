@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   checkRateLimit,
   computeEvidenceHash,
+  generateOtp6,
   hashPassword,
   luhnCheck,
   signSessionToken,
@@ -25,14 +26,14 @@ import {
   runMlInference,
   verifyModelArtifactIntegrity,
 } from "../src/lib/ml/engine";
-import { canonicalUrl } from "../src/lib/seo";
+import { canonicalUrl, serializeJsonLd } from "../src/lib/seo";
 import type { PublicUser } from "../src/lib/types";
 
 process.env.CORSO_DB_PATH = ":memory:";
 
-function getDemoUser(email: string): PublicUser {
-  const db = getDb();
-  const row = db.prepare("SELECT * FROM users WHERE email = ?").get(email)!;
+async function getDemoUser(email: string): Promise<PublicUser> {
+  const db = await getDb();
+  const row = (await db.get("SELECT * FROM users WHERE email = ?", email))!;
   return {
     id: String(row.id),
     email: String(row.email),
@@ -96,18 +97,18 @@ test("Luhn check and sliding window rate limiter", () => {
   assert.ok(blocked.retryAfterSec >= 1);
 });
 
-test("Seeded order chain-of-custody verifies and detects tampering", () => {
-  resetTestDatabase();
-  const customer = getDemoUser("customer@corso.delivery");
-  const courier = getDemoUser("courier@corso.delivery");
+test("Seeded order chain-of-custody verifies and detects tampering", async () => {
+  await resetTestDatabase();
+  const customer = await getDemoUser("customer@corso.delivery");
+  const courier = await getDemoUser("courier@corso.delivery");
 
-  const res = getOrderByIdForViewer("ORD-2026-9041", customer);
+  const res = await getOrderByIdForViewer("ORD-2026-9041", customer);
   assert.ok(res.order);
   assert.equal(res.order.chainVerified, true);
   assert.ok(res.order.deliveryOtp, "Owner should see delivery OTP");
 
   // Courier must NOT see raw customer delivery OTP
-  const courierView = getOrderByIdForViewer("ORD-2026-9041", courier);
+  const courierView = await getOrderByIdForViewer("ORD-2026-9041", courier);
   assert.ok(courierView.order);
   assert.equal(courierView.order.deliveryOtp, undefined);
 
@@ -118,15 +119,15 @@ test("Seeded order chain-of-custody verifies and detects tampering", () => {
 });
 
 test("End-to-end idempotent checkout, IDOR protection, OTP PoD, and AI+Human chat isolation", async () => {
-  resetTestDatabase();
-  const customer = getDemoUser("customer@corso.delivery");
-  const courier = getDemoUser("courier@corso.delivery");
-  const agent = getDemoUser("agent@corso.delivery");
-  const menu = listMenuItems({ restaurantId: "rest-kurogane" });
+  await resetTestDatabase();
+  const customer = await getDemoUser("customer@corso.delivery");
+  const courier = await getDemoUser("courier@corso.delivery");
+  const agent = await getDemoUser("agent@corso.delivery");
+  const menu = await listMenuItems({ restaurantId: "rest-kurogane" });
 
   // Place order with idempotency key
   const idemKey = "test-idem-key-100";
-  const first = createOrderFromCheckout(
+  const first = await createOrderFromCheckout(
     customer,
     {
       restaurantId: "rest-kurogane",
@@ -149,7 +150,7 @@ test("End-to-end idempotent checkout, IDOR protection, OTP PoD, and AI+Human cha
   assert.equal(first.order.chainVerified, true);
 
   // Duplicate submit with same idempotency key returns deduplicated order
-  const second = createOrderFromCheckout(
+  const second = await createOrderFromCheckout(
     customer,
     {
       restaurantId: "rest-kurogane",
@@ -176,22 +177,45 @@ test("End-to-end idempotent checkout, IDOR protection, OTP PoD, and AI+Human cha
     id: "usr-other-customer",
     email: "other@example.com",
   };
-  const blocked = getOrderByIdForViewer(first.order.id, outsider);
+  const blocked = await getOrderByIdForViewer(first.order.id, outsider);
   assert.equal(blocked.forbidden, true);
   assert.equal(blocked.order, null);
 
-  // Progress order through all stages
-  const merchant = getDemoUser("merchant@corso.delivery");
+  // Customer & role boundary assertions on advanceOrderStage
+  const custAdvance = await advanceOrderStage({
+    orderId: first.order.id,
+    actor: customer,
+    targetStage: "CONFIRMED",
+  });
+  assert.equal(custAdvance.statusCode, 403, "Customer cannot advance fulfillment stage");
+
+  // Progress order through kitchen then courier stages
+  const merchant = await getDemoUser("merchant@corso.delivery");
+  const merchForbidden = await advanceOrderStage({
+    orderId: first.order.id,
+    actor: merchant,
+    targetStage: "PICKED_UP",
+  });
+  assert.equal(merchForbidden.statusCode, 403, "Merchant cannot advance courier stages");
+
   for (const stage of ["CONFIRMED", "PREPARING", "QUALITY_SEALED"] as const) {
-    const step = advanceOrderStage({
+    const step = await advanceOrderStage({
       orderId: first.order.id,
       actor: merchant,
       targetStage: stage,
     });
     assert.equal(step.order.status, stage);
   }
+  const courierForbidden = await advanceOrderStage({
+    orderId: first.order.id,
+    actor: courier,
+    targetStage: "DELIVERED",
+    otpInput: first.order.deliveryOtp,
+  });
+  assert.equal(courierForbidden.statusCode, 422, "Cannot skip from QUALITY_SEALED to DELIVERED");
+
   for (const stage of ["PICKED_UP", "IN_TRANSIT", "ARRIVING"] as const) {
-    const step = advanceOrderStage({
+    const step = await advanceOrderStage({
       orderId: first.order.id,
       actor: courier,
       targetStage: stage,
@@ -199,17 +223,70 @@ test("End-to-end idempotent checkout, IDOR protection, OTP PoD, and AI+Human cha
     assert.equal(step.order.status, stage);
   }
 
-  // Wrong OTP rejected
-  const wrongOtp = advanceOrderStage({
+  // Missing OTP must always be rejected
+  const missingOtp = await advanceOrderStage({
     orderId: first.order.id,
     actor: courier,
     targetStage: "DELIVERED",
-    otpInput: "0000",
+  });
+  assert.equal(missingOtp.statusCode, 422);
+
+  // Wrong OTP rejected
+  const wrongOtp = await advanceOrderStage({
+    orderId: first.order.id,
+    actor: courier,
+    targetStage: "DELIVERED",
+    otpInput: "000000",
   });
   assert.equal(wrongOtp.statusCode, 422);
 
+  // Separate order tests 5-attempt OTP lockout (423 Locked + audit row)
+  const lockoutOrd = (
+    await createOrderFromCheckout(
+      customer,
+      {
+        restaurantId: "rest-kurogane",
+        items: [{ menuItemId: menu[0].id, quantity: 1, modifierIds: [] }],
+        deliveryAddress: "100 Crosby St, Apt 2A",
+        dropZoneType: "porch",
+        deliveryLat: 40.724,
+        deliveryLng: -73.996,
+        tipCents: 200,
+        thermalVaultUpgrade: true,
+        paymentMethod: "card_tok",
+        paymentLast4: "4242",
+        idempotencyKey: `idem-lock-${Date.now()}`,
+      },
+      "127.0.0.1"
+    )
+  ).order;
+  for (const st of ["CONFIRMED", "PREPARING", "QUALITY_SEALED"] as const) {
+    await advanceOrderStage({ orderId: lockoutOrd.id, actor: merchant, targetStage: st });
+  }
+  for (const st of ["PICKED_UP", "IN_TRANSIT", "ARRIVING"] as const) {
+    await advanceOrderStage({ orderId: lockoutOrd.id, actor: courier, targetStage: st });
+  }
+  let lockedStatus = 0;
+  for (let i = 0; i < 5; i += 1) {
+    const attempt = await advanceOrderStage({
+      orderId: lockoutOrd.id,
+      actor: courier,
+      targetStage: "DELIVERED",
+      otpInput: `99999${i}`,
+    });
+    lockedStatus = attempt.statusCode || 0;
+  }
+  assert.equal(lockedStatus, 423, "5th failed OTP must lock order with 423");
+  const auditRow = await (
+    await getDb()
+  ).get(
+    `SELECT action FROM audit_logs WHERE resource_id = ? AND action = 'DELIVERY_OTP_LOCKED'`,
+    lockoutOrd.id
+  );
+  assert.ok(auditRow, "OTP lockout must record DELIVERY_OTP_LOCKED audit log");
+
   // Correct OTP completes PoD and maintains full SHA-256 chain
-  const delivered = advanceOrderStage({
+  const delivered = await advanceOrderStage({
     orderId: first.order.id,
     actor: courier,
     targetStage: "DELIVERED",
@@ -236,7 +313,7 @@ test("End-to-end idempotent checkout, IDOR protection, OTP PoD, and AI+Human cha
   assert.equal(aiInject.content.includes("authenticated account boundary"), true);
 
   // Human support internal note isolation
-  appendChatMessage({
+  await appendChatMessage({
     threadId: "thr-human-concierge",
     senderType: "human_agent",
     senderId: agent.id,
@@ -245,8 +322,8 @@ test("End-to-end idempotent checkout, IDOR protection, OTP PoD, and AI+Human cha
     isInternalNote: true,
   });
 
-  const custThread = getChatThreadById("thr-human-concierge", customer).thread!;
-  const agentThread = getChatThreadById("thr-human-concierge", agent).thread!;
+  const custThread = (await getChatThreadById("thr-human-concierge", customer)).thread!;
+  const agentThread = (await getChatThreadById("thr-human-concierge", agent)).thread!;
   assert.equal(
     custThread.messages!.some((m) => m.content.includes("SECRET INTERNAL DISPATCH NOTE")),
     false,
@@ -275,15 +352,20 @@ test("End-to-end idempotent checkout, IDOR protection, OTP PoD, and AI+Human cha
   assert.equal(sampleHash.length, 64);
 });
 
-test("ML promotion gates, exact TypeScript inference monotonicity, anomaly detection & SEO helper", async () => {
-  assert.equal(verifyModelArtifactIntegrity(), true, "Model SHA-256 & trees must verify");
+test("ML promotion gates, exact TypeScript inference monotonicity, conformal CQR, OOD block & SEO helper", async () => {
+  assert.equal(verifyModelArtifactIntegrity(), true, "Model canonical SHA-256 & trees must verify");
 
   const report = getMlRegistryReport();
   assert.equal(report.promotionStatus, "PROMOTED_TO_PRODUCTION");
-  assert.equal(report.gates.length, 6);
+  assert.equal(report.gates.length, 7);
   for (const g of report.gates) {
     assert.equal(g.passed, true, `ML Gate ${g.id} must pass: ${g.observed}`);
   }
+  assert.ok(
+    report.metrics.thermal.conformalEmpiricalCoveragePct >= 87 &&
+      report.metrics.thermal.conformalEmpiricalCoveragePct <= 93,
+    "90% CQR empirical coverage must lie in 87-93%"
+  );
 
   const nominal = runMlInference({
     targetTempC: 64,
@@ -297,7 +379,24 @@ test("ML promotion gates, exact TypeScript inference monotonicity, anomaly detec
     district: "SoHo",
   });
   assert.equal(nominal.overallGateDecision, "PASS");
+  assert.equal(nominal.districtInDistribution, true);
   assert.equal(nominal.isCustodyAnomaly, false);
+  assert.ok(nominal.conformalLowerTempC <= nominal.predictedArrivalTempC);
+  assert.ok(nominal.predictedArrivalTempC <= nominal.conformalUpperTempC);
+
+  const oodZone = runMlInference({
+    targetTempC: 64,
+    distanceKm: 2.2,
+    courierSpeedKmh: 26,
+    ambientTempC: 18,
+    thermalVaultUpgrade: true,
+    prepWaitMin: 5,
+    maxTiltDeg: 1.1,
+    gForcePeak: 1.04,
+    district: "Bronx",
+  });
+  assert.equal(oodZone.districtInDistribution, false);
+  assert.equal(oodZone.overallGateDecision, "BLOCK");
 
   const far = runMlInference({
     targetTempC: 64,
@@ -357,9 +456,11 @@ test("ML promotion gates, exact TypeScript inference monotonicity, anomaly detec
   assert.equal(shock.overallGateDecision, "BLOCK");
 
   assert.equal(canonicalUrl("/explore/").endsWith("/explore"), true);
+  assert.match(generateOtp6(), /^\d{6}$/);
+  assert.equal(serializeJsonLd({ x: "</script>" }).includes("</"), false);
 
-  resetTestDatabase();
-  const customer = getDemoUser("customer@corso.delivery");
+  await resetTestDatabase();
+  const customer = await getDemoUser("customer@corso.delivery");
   const aiMlReply = await generateAiConciergeReply(
     customer,
     "Tell me about the ML gates prediction",

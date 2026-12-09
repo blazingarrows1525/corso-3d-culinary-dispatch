@@ -3,11 +3,12 @@ import { getMlRegistryReport } from "@/lib/ml/engine";
 
 export async function GET() {
   try {
-    const db = getDb();
-    const row = db.prepare(`SELECT COUNT(*) AS restaurants FROM restaurants`).get();
+    const db = await getDb();
+    const row = await db.get(`SELECT COUNT(*) AS restaurants FROM restaurants`);
     const ml = getMlRegistryReport();
     return Response.json({
       status: "healthy",
+      dialect: db.dialect,
       service: "corso-3d-dispatch",
       runtime: process.env.VERCEL ? "vercel-serverless" : "node-local",
       restaurants: Number(row?.restaurants ?? 0),

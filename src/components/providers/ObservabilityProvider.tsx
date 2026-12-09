@@ -9,11 +9,17 @@ export function ObservabilityProvider() {
   const pathname = usePathname();
 
   useEffect(() => {
-    track(ANALYTICS_EVENTS.PAGE_VIEW, { pathname });
+    const timer = window.setTimeout(() => {
+      track(ANALYTICS_EVENTS.PAGE_VIEW, { pathname });
+    }, 1500);
+    return () => window.clearTimeout(timer);
   }, [pathname]);
 
   useEffect(() => {
-    const cleanupVitals = observeWebVitals();
+    let cleanupVitals: () => void = () => {};
+    const timer = window.setTimeout(() => {
+      cleanupVitals = observeWebVitals();
+    }, 1500);
     const onError = (event: ErrorEvent) => {
       reportClientError(event.error || event.message, "window.error");
     };
@@ -23,6 +29,7 @@ export function ObservabilityProvider() {
     window.addEventListener("error", onError);
     window.addEventListener("unhandledrejection", onRejection);
     return () => {
+      window.clearTimeout(timer);
       cleanupVitals();
       window.removeEventListener("error", onError);
       window.removeEventListener("unhandledrejection", onRejection);

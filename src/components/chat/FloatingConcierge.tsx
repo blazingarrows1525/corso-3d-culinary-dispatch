@@ -1,10 +1,15 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Maximize2, MessageSquare, X } from "lucide-react";
 import { useCorso } from "@/components/providers/CorsoProvider";
-import { DualConciergeCore } from "./DualConciergeCore";
+
+const LazyDualConciergeCore = dynamic(
+  () => import("./DualConciergeCore").then((m) => m.DualConciergeCore),
+  { ssr: false }
+);
 
 export function FloatingConcierge() {
   const pathname = usePathname();
@@ -29,12 +34,9 @@ export function FloatingConcierge() {
           type="button"
           onClick={() => openConcierge("ai")}
           aria-label="Open AI and Human Support Concierge"
-          className="fixed bottom-4 right-4 z-40 inline-flex items-center gap-2 rounded-full sm:rounded-2xl border border-[#ff6b2c]/45 bg-[#12151e]/95 p-3.5 sm:px-4 sm:py-3 text-xs font-semibold text-[#f5f1e8] shadow-2xl ember-glow backdrop-blur-xl hover:bg-[#1a1f2c] transition min-h-[48px] min-w-[48px] cursor-pointer"
+          className="fixed bottom-4 right-4 z-40 inline-flex items-center gap-2 rounded-full sm:rounded-2xl border border-[#ff6b2c]/45 bg-[#12151e] p-3.5 sm:px-4 sm:py-3 text-xs font-semibold text-[#f5f1e8] shadow-2xl ember-glow hover:bg-[#1a1f2c] transition min-h-[48px] min-w-[48px] cursor-pointer"
         >
-          <span className="relative flex h-2.5 w-2.5">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#22d3a6] opacity-75" />
-            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#22d3a6]" />
-          </span>
+          <span className="inline-flex rounded-full h-2.5 w-2.5 bg-[#22d3a6]" />
           <MessageSquare className="h-4 w-4 text-[#ff6b2c]" />
           <span className="hidden sm:inline">AI & Human Chat</span>
         </button>
@@ -76,7 +78,7 @@ export function FloatingConcierge() {
           </div>
 
           <div className="flex-1 min-h-0">
-            <DualConciergeCore
+            <LazyDualConciergeCore
               key={conciergeInitialChannel}
               initialChannel={conciergeInitialChannel}
               compact

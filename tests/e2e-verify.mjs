@@ -45,25 +45,29 @@ async function runApiSecurityChecks() {
   const unauthOrders = await fetch(`${BASE_URL}/api/orders`);
   assert.equal(unauthOrders.status, 401);
 
-  // Sign in as customer
-  const loginRes = await fetch(`${BASE_URL}/api/auth/login`, {
+  // Sign in as isolated sandbox customer (no hardcoded credentials)
+  const loginRes = await fetch(`${BASE_URL}/api/auth/demo`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      email: "customer@corso.delivery",
-      password: "CorsoUser!2026",
-    }),
+    body: JSON.stringify({ role: "customer" }),
   });
   assert.equal(loginRes.status, 200);
-  const setCookie = loginRes.headers.get("set-cookie");
-  assert.ok(setCookie && setCookie.includes("HttpOnly"), "Session cookie must be HttpOnly");
-  const cookieHeader = setCookie.split(";")[0];
+  const setCookies = loginRes.headers.getSetCookie
+    ? loginRes.headers.getSetCookie()
+    : [loginRes.headers.get("set-cookie") || ""];
+  assert.ok(setCookies.some((c) => c.includes("HttpOnly")), "Session cookie must be HttpOnly");
+  const cookieHeader = setCookies.map((c) => c.split(";")[0]).join("; ");
 
-  // Customer RBAC denied on ops & stage transition
+  // Sandbox customer RBAC denied on ops & stage transition & real seeded order
   const opsDenied = await fetch(`${BASE_URL}/api/ops/overview`, {
     headers: { Cookie: cookieHeader },
   });
   assert.equal(opsDenied.status, 403);
+
+  const realOrdDenied = await fetch(`${BASE_URL}/api/orders/ORD-2026-9041`, {
+    headers: { Cookie: cookieHeader },
+  });
+  assert.equal(realOrdDenied.status, 403);
 
   const transitionDenied = await fetch(
     `${BASE_URL}/api/orders/ORD-2026-9041/transition`,
@@ -96,12 +100,31 @@ async function runApiSecurityChecks() {
   const mlGet = await fetch(`${BASE_URL}/api/ml/gates`);
   assert.equal(mlGet.status, 200);
   const mlReport = await mlGet.json();
-  assert.equal(mlReport.gates.length, 6);
+  assert.equal(mlReport.gates.length, 7);
   assert.equal(
     mlReport.gates.every((g) => g.passed === true),
     true,
-    "All 6 ML gates must report passed=true"
+    "All 7 ML gates must report passed=true"
   );
+  assert.equal(mlReport.runtimeIntegrityOk, true, "Canonical ML SHA-256 verification must pass");
+
+  const mlOod = await fetch(`${BASE_URL}/api/ml/gates`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      targetTempC: 64,
+      distanceKm: 2.8,
+      courierSpeedKmh: 26,
+      ambientTempC: 16,
+      thermalVaultUpgrade: true,
+      prepWaitMin: 6,
+      maxTiltDeg: 1.4,
+      gForcePeak: 1.05,
+      district: "Bronx",
+    }),
+  });
+  assert.equal(mlOod.status, 200);
+  assert.equal((await mlOod.json()).inference.overallGateDecision, "BLOCK");
 
   const mlShock = await fetch(`${BASE_URL}/api/ml/gates`, {
     method: "POST",
@@ -162,13 +185,20 @@ async function runBrowserE2E() {
     await checkOverflow(page, "Landing Desktop 1440px");
     await page.screenshot({ path: path.join(SHOT_DIR, "00-landing-hero-top.png") });
 
-    const canvasCount = await page.locator("canvas").count();
-    assert.ok(canvasCount >= 2, `Expected >=2 WebGL canvases on landing page, got ${canvasCount}`);
+    const initialCanvasCount = await page.locator("canvas").count();
+    assert.equal(initialCanvasCount, 0, `Expected poster-first landing page with 0 initial WebGL canvases, got ${initialCanvasCount}`);
+    const heroPoster = page.getByAltText(/CORSO 3D studio tonkotsu specimen/i);
+    await heroPoster.waitFor({ state: "visible", timeout: 5000 });
 
     await page.getByRole("button", { name: "Dish Craft" }).click();
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(700);
+    const activeHeroCanvas = await page.locator("canvas").count();
+    assert.equal(activeHeroCanvas, 1, `Expected 1 live WebGL canvas after Hero activation, got ${activeHeroCanvas}`);
+
     await page.getByRole("button", { name: "Explode Layers" }).click();
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(700);
+    const spotlightCanvasCount = await page.locator("canvas").count();
+    assert.ok(spotlightCanvasCount <= 1, `Expected <= 1 live WebGL canvas per viewport, got ${spotlightCanvasCount}`);
     await page.screenshot({ path: path.join(SHOT_DIR, "01-landing-desktop.png") });
 
     // 2. Explore & 3D Dish Inspector -> Add to Pod (select Kurogane Ramen $22.50 so CORSO3D applies cleanly)
@@ -187,15 +217,15 @@ async function runBrowserE2E() {
     await page.getByRole("button", { name: /Add to Pod/i }).click();
     await page.waitForTimeout(300);
 
-    // 3. Checkout (Sign in 1-Click Demo Customer, apply CORSO3D, place order)
+    // 3. Checkout (Sign in Sandboxed Demo Customer, apply CORSO3D, place order)
     await page.getByRole("link", { name: /Proceed to Secure Checkout/i }).click();
+    await page.waitForURL(/\/checkout/, { timeout: 10000 });
     await page.waitForLoadState("networkidle");
     await checkOverflow(page, "Checkout Desktop 1440px");
     const demoBtn = page.getByRole("button", { name: /1-Click Demo Customer/i });
-    if (await demoBtn.isVisible()) {
-      await demoBtn.click();
-      await page.waitForTimeout(600);
-    }
+    await demoBtn.waitFor({ state: "visible", timeout: 10000 });
+    await demoBtn.click();
+    await demoBtn.waitFor({ state: "detached", timeout: 15000 });
     await page.getByPlaceholder(/Promo/i).fill("CORSO3D");
     await page.getByRole("button", { name: "Apply", exact: true }).click();
     await page.waitForTimeout(500);
@@ -206,23 +236,18 @@ async function runBrowserE2E() {
     const newOrderUrl = page.url();
     console.log("  -> Placed real encrypted order:", newOrderUrl);
 
-    // Advance newly placed order via Live Dispatch Twin button
+    // Advance newly placed sandbox order via Live Dispatch Twin button and inspect 4 3D views + scrubber
     await page.getByRole("button", { name: /Advance Next Stage/i }).click();
     await page.waitForTimeout(700);
     const bodyText = await page.locator("body").innerText();
     assert.ok(bodyText.includes("CONFIRMED"), "Order should advance to CONFIRMED via live dispatch twin");
 
-    // 4. Advance new order & inspect all 4 3D Evidence Tabs on ORD-2026-9041
-    await page.goto(`${BASE_URL}/orders/ORD-2026-9041`, { waitUntil: "networkidle" });
-    await page.waitForTimeout(900);
+    await page.waitForTimeout(600);
     await checkOverflow(page, "Order Tracker Desktop 1440px");
     const mlBanner = page.getByTestId("order-ml-summary");
     await mlBanner.waitFor({ state: "visible", timeout: 8000 });
-    const scrubber = page.getByTestId("telemetry-scrubber");
-    if (await scrubber.isVisible()) {
-      await scrubber.fill("0");
-      await page.waitForTimeout(300);
-    }
+    await page.getByRole("button", { name: /3D Urban Route/i }).click();
+    await page.waitForTimeout(500);
     await page.getByRole("button", { name: /Verify Live/i }).click();
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(SHOT_DIR, "04-tracker-route-3d.png") });
@@ -234,36 +259,44 @@ async function runBrowserE2E() {
     await page.getByRole("button", { name: /3D Vault & Dish/i }).click();
     await page.waitForTimeout(800);
 
-    // Inspect delivered LiDAR PoD order ORD-2026-8994
-    await page.goto(`${BASE_URL}/orders/ORD-2026-8994`, { waitUntil: "networkidle" });
-    await page.waitForTimeout(900);
+    await page.getByRole("button", { name: /3D LiDAR Drop-Zone/i }).click();
+    await page.waitForTimeout(800);
     await page.screenshot({ path: path.join(SHOT_DIR, "06-tracker-pod-3d.png") });
 
     // 5. Dual AI + Human Support Chat
     await page.goto(`${BASE_URL}/support`, { waitUntil: "networkidle" });
     await checkOverflow(page, "Support Hub Desktop 1440px");
-    await page.getByRole("button", { name: "Where is my order & temp?" }).click();
-    await page.waitForTimeout(900);
-    await page.getByRole("button", { name: /Escalate to Human/i }).first().click();
-    await page.waitForTimeout(700);
-    await page.getByPlaceholder(/Message human specialist/i).fill("Can Marco confirm the marble pillar shelf?");
-    await page.getByRole("button", { name: "Send message" }).click();
-    await page.waitForTimeout(600);
-    await page.getByRole("button", { name: /Simulate Agent Reply/i }).click();
-    await page.waitForTimeout(600);
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes("/api/chat/ai") && r.status() === 200),
+      page.getByRole("button", { name: "Where is my order & temp?" }).click(),
+    ]);
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes("/api/chat/threads/") && r.status() === 201),
+      page.getByRole("button", { name: /Escalate to Human/i }).first().click(),
+    ]);
+    const humanInput = page.getByPlaceholder(/Message human specialist/i);
+    await humanInput.waitFor({ state: "visible", timeout: 10000 });
+    await humanInput.fill("Can Marco confirm the marble pillar shelf?");
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes("/messages") && r.status() === 201),
+      page.getByRole("button", { name: "Send message" }).click(),
+    ]);
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes("/api/chat/threads/") && r.status() === 200),
+      page.getByRole("button", { name: /Simulate Agent Reply/i }).click(),
+    ]);
+    await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(SHOT_DIR, "07-support-dual-chat.png") });
 
-    // 6. Human Agent Workbench (/agent-console) + Ops 3D Observatory (/ops) + Security (/security)
+    // 6. Agent Console RBAC wall (no 1-click admin/agent backdoor) + Ops Sandbox Courier (/ops) + Security (/security)
     await page.goto(`${BASE_URL}/agent-console`, { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: /1-Click Sign In as Support Agent/i }).click();
-    await page.waitForTimeout(800);
-    await checkOverflow(page, "Agent Console Desktop 1440px");
+    const agentBackdoorCount = await page.getByRole("button", { name: /1-Click Sign In as Support Agent/i }).count();
+    assert.equal(agentBackdoorCount, 0, "Agent Console must NOT offer a 1-click staff backdoor");
+    await checkOverflow(page, "Agent Console RBAC Wall Desktop 1440px");
     await page.screenshot({ path: path.join(SHOT_DIR, "08-agent-console.png") });
 
-    await page.goto(`${BASE_URL}/auth`, { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: /Devon Sterling/i }).click();
-    await page.waitForURL(/\/ops/, { timeout: 10000 });
-    await page.waitForLoadState("networkidle");
+    await page.goto(`${BASE_URL}/ops`, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: /Try Sandboxed Courier Dispatch Demo/i }).click();
     await page.waitForTimeout(900);
     await checkOverflow(page, "Ops 3D Observatory Desktop 1440px");
     await page.screenshot({ path: path.join(SHOT_DIR, "09-ops-3d-observatory.png") });
@@ -271,27 +304,32 @@ async function runBrowserE2E() {
     await page.goto(`${BASE_URL}/security`, { waitUntil: "networkidle" });
     await checkOverflow(page, "Security Vault Desktop 1440px");
 
-    // 6b. ML Gates Observatory (/ml-gates) + Stress Simulator
+    // 6b. ML Gates Observatory (/ml-gates) SSR + Conformal + Drop Shock + OOD Stress Simulator
     await page.goto(`${BASE_URL}/ml-gates`, { waitUntil: "networkidle" });
     await page.getByTestId("gate-GATE_1_DATA_LEAKAGE").waitFor({ state: "visible", timeout: 10000 });
+    await page.getByTestId("gate-GATE_7_CONFORMAL_COVERAGE").waitFor({ state: "visible", timeout: 5000 });
     await checkOverflow(page, "ML Gates Desktop 1440px");
+    await page.getByRole("button", { name: /Out-of-Distribution Zone/i }).click();
+    await page.waitForTimeout(450);
+    assert.equal((await page.getByTestId("stress-verdict").innerText()).trim(), "BLOCK", "OOD district should trigger BLOCK verdict");
     await page.getByRole("button", { name: /Drop Shock \/ Tamper/i }).click();
-    await page.waitForTimeout(600);
+    await page.waitForTimeout(450);
     const verdict = await page.getByTestId("stress-verdict").innerText();
     assert.equal(verdict.trim(), "BLOCK", "Drop Shock preset should trigger BLOCK verdict");
     await page.screenshot({ path: path.join(SHOT_DIR, "12-ml-gates-observatory.png") });
 
-    // 7. Mobile Narrow Width Audit (390px) across all key routes
+    // 7. Mobile Narrow Width Audit (390px) across all key routes (using own sandbox order URL)
     console.log("[4/4] Running Mobile 390px Horizontal Overflow & Visual Check...");
+    const ownOrderPath = new URL(newOrderUrl).pathname;
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const route of ["/", "/explore", "/ml-gates", "/orders/ORD-2026-9041", "/support", "/ops", "/security"]) {
+    for (const route of ["/", "/explore", "/ml-gates", ownOrderPath, "/support", "/ops", "/security"]) {
       await page.goto(`${BASE_URL}${route}`, { waitUntil: "networkidle" });
       await page.waitForTimeout(500);
       await checkOverflow(page, `Mobile 390px ${route}`);
       if (route === "/") {
         await page.screenshot({ path: path.join(SHOT_DIR, "10-landing-mobile.png") });
       }
-      if (route === "/orders/ORD-2026-9041") {
+      if (route === ownOrderPath) {
         await page.screenshot({ path: path.join(SHOT_DIR, "11-tracker-mobile.png") });
       }
     }

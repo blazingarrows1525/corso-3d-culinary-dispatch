@@ -111,13 +111,10 @@ export default function CheckoutPage() {
   };
 
   const handleDemoCustomerLogin = async () => {
-    const res = await fetch("/api/auth/login", {
+    const res = await fetch("/api/auth/demo", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email: "customer@corso.delivery",
-        password: "CorsoUser!2026",
-      }),
+      body: JSON.stringify({ role: "customer" }),
     });
     if (res.ok) await refreshUser();
   };
@@ -207,7 +204,7 @@ export default function CheckoutPage() {
               Sign in required to lock your SHA-256 Delivery OTP
             </h2>
             <p className="text-xs text-[#b7b3a8]">
-              Use your registered account or 1-click sign in as Demo Customer Maya Lin.
+              Use your registered account or launch an isolated Sandboxed Demo Customer session.
             </p>
           </div>
           <div className="flex gap-2">
@@ -468,7 +465,7 @@ export default function CheckoutPage() {
                         {c.menuItem.name}
                       </span>
                       {c.modifiers.length > 0 && (
-                        <div className="text-[11px] text-[#7b7973]">
+                        <div className="text-[11px] text-[#b0aca0]">
                           + {c.modifiers.map((m) => m.name).join(", ")}
                         </div>
                       )}
@@ -485,13 +482,13 @@ export default function CheckoutPage() {
             <div className="pt-3 border-t border-white/10 space-y-2">
               <div className="flex gap-2">
                 <div className="relative flex-1">
-                  <Tag className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#7b7973]" />
+                  <Tag className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#b0aca0]" />
                   <input
                     type="text"
                     value={promoInput}
                     onChange={(e) => setPromoInput(e.target.value)}
                     placeholder="Promo (CORSO3D, FRESH15, ZEROFEE)"
-                    className="w-full rounded-xl border border-white/15 bg-black/40 pl-9 pr-3 py-2 text-xs text-[#f5f1e8] placeholder:text-[#7b7973] focus:border-[#22d3a6] focus:outline-none"
+                    className="w-full rounded-xl border border-white/15 bg-black/40 pl-9 pr-3 py-2 text-xs text-[#f5f1e8] placeholder:text-[#b0aca0] focus:border-[#22d3a6] focus:outline-none"
                   />
                 </div>
                 <button

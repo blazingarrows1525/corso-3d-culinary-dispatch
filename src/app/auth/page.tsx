@@ -3,69 +3,34 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
-  ChefHat,
   Eye,
   EyeOff,
-  Headphones,
   KeyRound,
   Loader2,
   ShieldCheck,
   Truck,
   User,
-  UserCog,
 } from "lucide-react";
 import { useCorso } from "@/components/providers/CorsoProvider";
 
-const DEMO_ACCOUNTS = [
+const SANDBOX_DEMO_ROLES = [
   {
-    label: "Customer",
-    name: "Maya Lin",
-    email: "customer@corso.delivery",
-    pass: "CorsoUser!2026",
-    desc: "Browse 3D menus, checkout, live track #9041, chat with AI & Human support.",
-    redirect: "/explore",
+    role: "customer" as const,
+    label: "Sandbox Customer",
+    name: "Isolated Visitor Session",
+    desc: "Browse 3D menus, test encrypted checkout, track your isolated sandbox order & test AI/Human chat.",
+    redirect: "/orders",
     icon: User,
     color: "#ff6b2c",
   },
   {
-    label: "Human Support Agent",
-    name: "Elena Rostova",
-    email: "agent@corso.delivery",
-    pass: "CorsoAgent!2026",
-    desc: "Live Human Agent Console: claim escalated tickets, send real-time replies & macros.",
-    redirect: "/agent-console",
-    icon: Headphones,
-    color: "#22d3a6",
-  },
-  {
-    label: "Merchant Kitchen",
-    name: "Chef Kenji Sato",
-    email: "merchant@corso.delivery",
-    pass: "CorsoChef!2026",
-    desc: "Confirm tickets, monitor prep heat, lock NFC smart thermal seals.",
-    redirect: "/ops",
-    icon: ChefHat,
-    color: "#f5b942",
-  },
-  {
-    label: "Thermal Courier",
-    name: "Marco Vance",
-    email: "courier@corso.delivery",
-    pass: "CorsoRider!2026",
-    desc: "Pick up pods, transmit live GPS/tilt telemetry, verify OTP & 3D LiDAR PoD.",
+    role: "courier" as const,
+    label: "Sandbox Courier",
+    name: "Isolated Dispatch Simulator",
+    desc: "Manage pickup, live transit telemetry, mandatory 6-digit OTP verification & LiDAR PoD in your visitor sandbox.",
     redirect: "/ops",
     icon: Truck,
-    color: "#3b82f6",
-  },
-  {
-    label: "Security & Ops Admin",
-    name: "Devon Sterling",
-    email: "admin@corso.delivery",
-    pass: "CorsoAdmin!2026",
-    desc: "Full 3D spatial city analytics, RBAC audit logs, all portals unlocked.",
-    redirect: "/ops",
-    icon: UserCog,
-    color: "#a855f7",
+    color: "#22d3a6",
   },
 ];
 
@@ -120,21 +85,20 @@ export default function AuthPage() {
   };
 
   const handleDemoLogin = async (
-    demoEmail: string,
-    demoPass: string,
+    role: "customer" | "courier",
     redirectPath: string
   ) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/auth/login", {
+      const res = await fetch("/api/auth/demo", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: demoEmail, password: demoPass }),
+        body: JSON.stringify({ role }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Demo login failed");
+        setError(data.error || "Demo sandbox login failed");
       } else {
         await refreshUser();
         router.push(redirectPath);
@@ -313,7 +277,7 @@ export default function AuthPage() {
                   type="button"
                   onClick={() => setShowPass((v) => !v)}
                   aria-label="Toggle password visibility"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-[#7b7973] hover:text-white cursor-pointer"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#b0aca0] hover:text-white cursor-pointer"
                 >
                   {showPass ? (
                     <EyeOff className="h-4 w-4" />
@@ -345,32 +309,30 @@ export default function AuthPage() {
           </form>
         </div>
 
-        {/* Right 1-Click Authenticated Demo Accounts */}
+        {/* Right Sandboxed Demo Access (Customer & Courier only) */}
         <div className="lg:col-span-6 space-y-4">
           <div className="rounded-3xl border border-white/12 bg-[#0d1017] p-6 sm:p-7 space-y-4">
             <div>
               <span className="font-mono-tech text-[10px] uppercase tracking-[0.2em] text-[#ff6b2c]">
-                1-Click Real Authenticated Role Switcher
+                Isolated Per-Visitor Sandbox Demo
               </span>
               <h2 className="mt-1 font-display text-2xl font-semibold text-[#f5f1e8]">
-                Test Every Role End-to-End
+                Try Customer &amp; Courier Workflows
               </h2>
               <p className="mt-1 text-xs text-[#b7b3a8]">
-                Each button executes a genuine credentialed{" "}
-                <code>POST /api/auth/login</code> request issuing a signed{" "}
-                <code>HttpOnly</code> session cookie with strict RBAC enforcement.
+                Launches an isolated sandbox workspace scoped exclusively to your browser session. Privileged kitchen, support, and admin operators authenticate only via provisioned credentials on the left.
               </p>
             </div>
 
-            <div className="space-y-2.5">
-              {DEMO_ACCOUNTS.map((acc) => {
+            <div className="space-y-3">
+              {SANDBOX_DEMO_ROLES.map((acc) => {
                 const Icon = acc.icon;
                 return (
                   <button
-                    key={acc.email}
+                    key={acc.role}
                     type="button"
                     disabled={loading}
-                    onClick={() => handleDemoLogin(acc.email, acc.pass, acc.redirect)}
+                    onClick={() => handleDemoLogin(acc.role, acc.redirect)}
                     className="w-full rounded-2xl border border-white/10 bg-[#141824] p-4 text-left hover:border-white/30 transition flex items-start gap-3.5 cursor-pointer"
                   >
                     <span
@@ -385,22 +347,19 @@ export default function AuthPage() {
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-semibold text-sm text-[#f5f1e8]">
-                          {acc.name}{" "}
+                          {acc.label}
                           <span
-                            className="font-mono-tech text-[10px] uppercase ml-1"
+                            className="font-mono-tech text-[10px] uppercase ml-2"
                             style={{ color: acc.color }}
                           >
-                            • {acc.label}
+                            • Sandboxed
                           </span>
                         </span>
-                        <span className="font-mono-tech text-[10px] text-[#7b7973]">
-                          Sign In →
+                        <span className="font-mono-tech text-[10px] text-[#b0aca0]">
+                          Launch Sandbox →
                         </span>
                       </div>
                       <p className="mt-1 text-xs text-[#b7b3a8]">{acc.desc}</p>
-                      <div className="mt-1.5 font-mono-tech text-[10px] text-[#7b7973]">
-                        {acc.email}
-                      </div>
                     </div>
                   </button>
                 );

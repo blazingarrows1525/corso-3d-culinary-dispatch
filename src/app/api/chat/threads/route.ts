@@ -22,7 +22,7 @@ export async function GET(request: Request) {
   const auth = await requireAuth(request);
   if (!auth.ok) return auth.response;
 
-  const threads = listChatThreadsForViewer(auth.user);
+  const threads = await listChatThreadsForViewer(auth.user);
   return Response.json({ threads });
 }
 
@@ -41,12 +41,13 @@ export async function POST(request: Request) {
     return Response.json({ error: "Validation failed", issues: parsed.error.issues }, { status: 422 });
   }
 
-  const db = getDb();
+  const db = await getDb();
   let orderId: string | null = parsed.data.orderId || null;
   if (orderId) {
-    const orderRow = db
-      .prepare(`SELECT id, customer_id FROM orders WHERE id = ?`)
-      .get(orderId);
+    const orderRow = await db.get(
+      `SELECT id, customer_id FROM orders WHERE id = ?`,
+      orderId
+    );
     if (!orderRow) {
       orderId = null;
     } else if (
@@ -61,12 +62,11 @@ export async function POST(request: Request) {
   const nowIso = new Date().toISOString();
   const status = parsed.data.channel === "human" ? "queued_human" : "active";
 
-  db.prepare(
+  await db.run(
     `INSERT INTO chat_threads (
       id, customer_id, order_id, channel, status, priority,
       assigned_agent_id, subject, handoff_summary, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, NULL, ?, ?)`
-  ).run(
+    ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, NULL, ?, ?)`,
     threadId,
     auth.user.id,
     orderId,
@@ -79,7 +79,7 @@ export async function POST(request: Request) {
   );
 
   if (parsed.data.channel === "human") {
-    appendChatMessage({
+    await appendChatMessage({
       threadId,
       senderType: "system",
       senderId: null,
@@ -90,7 +90,7 @@ export async function POST(request: Request) {
   }
 
   if (parsed.data.initialMessage) {
-    appendChatMessage({
+    await appendChatMessage({
       threadId,
       senderType: "customer",
       senderId: auth.user.id,
@@ -99,7 +99,7 @@ export async function POST(request: Request) {
     });
   }
 
-  recordAuditLog({
+  await recordAuditLog({
     userId: auth.user.id,
     action: "CHAT_THREAD_CREATED",
     resourceType: "chat_thread",
@@ -109,7 +109,7 @@ export async function POST(request: Request) {
     detail: `Created ${parsed.data.channel} thread (${parsed.data.subject})`,
   });
 
-  const { thread } = getChatThreadById(threadId, auth.user);
-  emitChatUpdate(threadId, thread);
+  const { thread } = await getChatThreadById(threadId, auth.user);
+  await emitChatUpdate(threadId, thread);
   return Response.json({ thread }, { status: 201 });
 }
