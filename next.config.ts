@@ -2,6 +2,11 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Inline the (small, Tailwind) CSS into the HTML so first paint never waits on a
+  // render-blocking stylesheet request. Measured: see README performance notes.
+  experimental: {
+    inlineCss: true,
+  },
   images: {
     qualities: [65, 75, 85],
   },

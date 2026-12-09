@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { checkSharedRateLimit, getClientIp } from "@/lib/auth";
 import { runMlInference } from "@/lib/ml/engine";
 import { getMlGatesSnapshot } from "@/lib/ml/snapshot";
 
@@ -23,6 +24,14 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  // Public stress-test endpoint: bound CPU use per client.
+  const rl = await checkSharedRateLimit(`ml-infer:${getClientIp(request)}`, 30, 60_000);
+  if (!rl.allowed) {
+    return Response.json(
+      { error: "Too many inference requests. Try again shortly." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    );
+  }
   let body: unknown;
   try {
     body = await request.json();

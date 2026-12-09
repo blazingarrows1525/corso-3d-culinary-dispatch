@@ -17,6 +17,11 @@ module.exports = {
       numberOfRuns: 3,
       settings: {
         formFactor: "mobile",
+        // Applied (DevTools) throttling actually slows network and CPU during the run.
+        // The default simulated model replays an unthrottled trace; against a fast local
+        // CI server every script finishes before first paint, so it charged ~1 s of
+        // hydration to LCP that real throttled loads do not show. Budgets are unchanged.
+        throttlingMethod: "devtools",
         screenEmulation: {
           mobile: true,
           width: 412,

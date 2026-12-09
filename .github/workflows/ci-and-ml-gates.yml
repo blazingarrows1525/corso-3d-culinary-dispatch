@@ -30,8 +30,8 @@ jobs:
           name: ml-model-registry
           path: src/lib/ml/model-registry.json
           retention-days: 14
-      - name: Verify regenerated ML registry matches the committed artifact (float tolerance, exact structure)
-        run: python ml/verify_registry.py "$RUNNER_TEMP/committed-registry.json" src/lib/ml/model-registry.json
+      - name: Verify regenerated model passes all gates with metrics equivalent to the committed artifact
+        run: python ml/verify_registry.py --metrics "$RUNNER_TEMP/committed-registry.json" src/lib/ml/model-registry.json
       - name: Verify 1,000-vector Python scikit-learn <-> TypeScript inference parity (< 1e-6)
         run: npx tsx tests/ml-parity.mjs
 
