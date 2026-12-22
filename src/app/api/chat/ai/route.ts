@@ -92,7 +92,7 @@ export async function POST(request: Request) {
     threadId,
     senderType: "ai",
     senderId: null,
-    senderName: "CORSO AI Concierge",
+    senderName: "CORSO assistant",
     content: reply.content,
     attachments: reply.attachments,
   });

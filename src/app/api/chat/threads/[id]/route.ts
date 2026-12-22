@@ -89,7 +89,7 @@ export async function PATCH(
       humanThreadId,
       check.thread.customerId,
       orderId,
-      orderId ? `Escalated Support • ${orderId}` : "Escalated Live Human Concierge",
+      orderId ? `About ${orderId}` : "A question for our team",
       summary,
       nowIso,
       nowIso
@@ -99,14 +99,14 @@ export async function PATCH(
       threadId: humanThreadId,
       senderType: "system",
       senderId: null,
-      senderName: "CORSO Escalation Router",
-      content: `Escalated from AI Concierge with verified context. A Human Support Specialist can claim this ticket in the Agent Console.`,
+      senderName: "CORSO",
+      content: "Passed on from the assistant. Someone from our team will join you here.",
       attachments: orderId
         ? [
             {
               type: "evidence_snapshot",
-              title: `Linked Order Telemetry • ${orderId}`,
-              subtitle: "Attached automatically during AI -> Human handoff",
+              title: `Latest reading, ${orderId}`,
+              subtitle: "Attached for our team",
               data: { orderId },
             },
           ]
@@ -153,14 +153,14 @@ export async function PATCH(
       threadId: id,
       senderType: "human_agent",
       senderId: agentId,
-      senderName: `${agentName} (Senior Dispatch)`,
-      content: `Hi ${check.thread.customerName || "there"} — I've picked up your ticket${check.thread.orderId ? ` for \`${check.thread.orderId}\`` : ""}. ${lastCustomerMsg ? `Regarding "${lastCustomerMsg.content.slice(0, 70)}": ` : ""}I'm reviewing your live thermal & courier route telemetry right now and have flagged priority handling with dispatch.`,
+      senderName: agentName,
+      content: `Hi ${check.thread.customerName || "there"}, thanks for writing. ${lastCustomerMsg ? `You said "${lastCustomerMsg.content.slice(0, 70)}". ` : ""}I am looking at ${check.thread.orderId ? "your order" : "this"} now and have asked the rider to put you first.`,
       attachments: check.thread.orderId
         ? [
             {
               type: "evidence_snapshot",
-              title: `Agent Verified Custody • ${check.thread.orderId}`,
-              subtitle: "Human dispatch override & thermal telemetry confirmed",
+              title: `Latest reading, ${check.thread.orderId}`,
+              subtitle: "Checked by our team",
               data: { orderId: check.thread.orderId },
             },
           ]
@@ -191,7 +191,7 @@ export async function PATCH(
       threadId: id,
       senderType: "system",
       senderId: null,
-      senderName: "CORSO Dispatch Desk",
+      senderName: "CORSO",
       content: `${auth.user.name} joined the conversation.`,
     });
   } else if (parsed.data.action === "resolve") {
@@ -204,8 +204,8 @@ export async function PATCH(
       threadId: id,
       senderType: "system",
       senderId: null,
-      senderName: "CORSO Dispatch Desk",
-      content: `Ticket marked resolved by ${auth.user.name}.`,
+      senderName: "CORSO",
+      content: `${auth.user.name} marked this as solved.`,
     });
   } else if (parsed.data.action === "reopen") {
     await db.run(

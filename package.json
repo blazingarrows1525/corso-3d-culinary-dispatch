@@ -13,7 +13,7 @@
     "test": "tsx --test tests/security-and-domain.test.ts",
     "db:seed": "tsx scripts/seed.ts",
     "build:3d": "node scripts/build-food-glb.mjs",
-    "ml:gate": "python ml/train_and_gate.py"
+    "ml:check": "python ml/train_custody.py --check && npx tsx tests/ml-scale.mjs"
   },
   "dependencies": {
     "@types/three": "^0.188.0",

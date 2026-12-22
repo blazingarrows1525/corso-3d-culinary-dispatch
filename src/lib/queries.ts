@@ -584,13 +584,16 @@ export async function createOrderFromCheckout(
     }
 
     const prevHash = "GENESIS_00000000000000000000000000000000";
-    const evTitle = "Encrypted Order & 3D Thermal Twin Initialized";
+    const evTitle = "Order placed";
+    const evDetail = `${restaurant.name} has your order. The box will be closed with seal ${sealCode}.`;
     const evHash = computeEvidenceHash({
       orderId,
       seq: 1,
       stage: "PLACED",
       title: evTitle,
+      detail: evDetail,
       actorRole: user.role,
+      actorName: user.name,
       tempC: targetTempC,
       tiltDeg: 0,
       sealStatus: "PENDING_SEAL",
@@ -607,7 +610,7 @@ export async function createOrderFromCheckout(
       `ev-${orderId}-1`,
       orderId,
       evTitle,
-      `Order dispatched to ${restaurant.name} with ${input.dropZoneType} drop-zone protocol and smart seal ${sealCode}.`,
+      evDetail,
       user.role,
       user.name,
       targetTempC,
@@ -678,8 +681,8 @@ const STAGE_META: Record<
   PLACED: {
     progressPct: 5,
     etaMinLeft: 26,
-    title: "Order Received",
-    detail: "Order queued for kitchen verification.",
+    title: "Order placed",
+    detail: "The kitchen has your order.",
     sealStatus: "PENDING_SEAL",
     evidenceType: "prep_3d",
     speedKmh: 0,
@@ -687,8 +690,8 @@ const STAGE_META: Record<
   CONFIRMED: {
     progressPct: 16,
     etaMinLeft: 22,
-    title: "Kitchen Station Assigned",
-    detail: "Chef accepted ticket and warmed thermal chamber.",
+    title: "Accepted",
+    detail: "The chef has accepted it and is warming the box.",
     sealStatus: "PENDING_SEAL",
     evidenceType: "prep_3d",
     speedKmh: 0,
@@ -696,8 +699,8 @@ const STAGE_META: Record<
   PREPARING: {
     progressPct: 30,
     etaMinLeft: 17,
-    title: "Precision Culinary Prep Active",
-    detail: "Dish finishing at target core temperature with zero-cross-contact plating.",
+    title: "Cooking",
+    detail: "Your food is being cooked now.",
     sealStatus: "PENDING_SEAL",
     evidenceType: "prep_3d",
     speedKmh: 0,
@@ -705,8 +708,8 @@ const STAGE_META: Record<
   QUALITY_SEALED: {
     progressPct: 44,
     etaMinLeft: 13,
-    title: "Smart Tamper Seal Locked & Verified",
-    detail: "NFC tamper seal locked; thermal vault chamber stabilized.",
+    title: "Sealed",
+    detail: "Packed hot, closed and sealed at the kitchen.",
     sealStatus: "LOCKED_INTACT",
     evidenceType: "thermal_seal_3d",
     speedKmh: 0,
@@ -714,8 +717,8 @@ const STAGE_META: Record<
   PICKED_UP: {
     progressPct: 54,
     etaMinLeft: 10,
-    title: "Courier Custody Handoff Signed",
-    detail: "Stabilized courier pod scanned seal code and departed restaurant hub.",
+    title: "Picked up",
+    detail: "The rider checked the seal and set off.",
     sealStatus: "LOCKED_INTACT",
     evidenceType: "route_3d",
     speedKmh: 22.5,
@@ -723,8 +726,8 @@ const STAGE_META: Record<
   IN_TRANSIT: {
     progressPct: 76,
     etaMinLeft: 5,
-    title: "Active 3D Urban Vector Transit",
-    detail: "Courier cruising main corridor with continuous thermal & tilt telemetry.",
+    title: "On the way",
+    detail: "Riding to you. The box is level and holding its temperature.",
     sealStatus: "LOCKED_INTACT",
     evidenceType: "route_3d",
     speedKmh: 29.8,
@@ -732,8 +735,8 @@ const STAGE_META: Record<
   ARRIVING: {
     progressPct: 92,
     etaMinLeft: 2,
-    title: "Courier Entering Drop-Zone Geofence",
-    detail: "Arriving within 25m of destination. Delivery OTP handshake & LiDAR PoD ready.",
+    title: "Arriving",
+    detail: "The rider is at your street. Have your code ready.",
     sealStatus: "LOCKED_INTACT",
     evidenceType: "otp_handshake",
     speedKmh: 8.4,
@@ -741,8 +744,8 @@ const STAGE_META: Record<
   DELIVERED: {
     progressPct: 100,
     etaMinLeft: 0,
-    title: "3D LiDAR Proof-of-Delivery Verified",
-    detail: "OTP handshake confirmed, tamper seal verified intact, and drop-zone 3D bounding scan archived.",
+    title: "Delivered",
+    detail: "The code matched and the seal was unbroken.",
     sealStatus: "VERIFIED_DELIVERED",
     evidenceType: "lidar_pod_3d",
     speedKmh: 0,
@@ -968,18 +971,21 @@ export async function advanceOrderStage(params: {
           lidarConfidencePct: 99.6,
           courierNote:
             params.courierNote?.trim() ||
-            `Placed upright at ${String(row.drop_zone_type).replace("_", " ")} zone; seal ${String(row.seal_code)} verified intact.`,
+            `The code matched and seal ${String(row.seal_code)} was unbroken at the door.`,
           snapshotCode: `POD-3D-${params.orderId.slice(-4)}-${crypto.randomBytes(2).toString("hex").toUpperCase()}`,
           capturedAt: nowIso,
         }
       : null;
 
+  const detail = podSummary ? podSummary.courierNote : meta.detail;
   const eventHash = computeEvidenceHash({
     orderId: params.orderId,
     seq: nextSeq,
     stage: nextStatus,
     title: meta.title,
+    detail,
     actorRole,
+    actorName,
     tempC: newTempC,
     tiltDeg,
     sealStatus: meta.sealStatus,
@@ -1048,7 +1054,7 @@ export async function advanceOrderStage(params: {
       nextSeq,
       nextStatus,
       meta.title,
-      podSummary ? podSummary.courierNote : meta.detail,
+      detail,
       actorRole,
       actorName,
       newTempC,

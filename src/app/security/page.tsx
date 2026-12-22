@@ -1,16 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import {
-  Download,
-  KeyRound,
-  Loader2,
-  Lock,
-  ShieldAlert,
-  ShieldCheck,
-  Trash2,
-} from "lucide-react";
+import { SignInPrompt } from "@/components/layout/SignInPrompt";
 import { useCorso } from "@/components/providers/CorsoProvider";
 import type { AuditLogRecord } from "@/lib/types";
 
@@ -24,11 +15,29 @@ interface SessionInfo {
   createdAt: string;
 }
 
+const PROMISES: Array<[string, string]> = [
+  ["Your password", "Kept only as a salted scrypt hash. Nobody here can read it."],
+  ["Staying signed in", "A signed cookie that scripts on the page can\u2019t reach. Cancel it below whenever you like."],
+  ["Delivery records", "Each step is signed together with the one before, so an edit made later always shows."],
+  ["Your card", "We keep the last four digits and nothing else."],
+];
+
+/** "Chrome on Windows" from a browser's long description of itself. */
+function device(userAgent: string): string {
+  const browser = [["Edg/", "Edge"], ["OPR/", "Opera"], ["Firefox/", "Firefox"], ["Chrome/", "Chrome"], ["Safari/", "Safari"]].find(([k]) => userAgent.includes(k));
+  const system = [["iPhone", "iPhone"], ["iPad", "iPad"], ["Android", "Android"], ["Windows", "Windows"], ["Mac OS", "Mac"], ["Linux", "Linux"]].find(([k]) => userAgent.includes(k));
+  return [browser?.[1] ?? "A browser", system && `on ${system[1]}`].filter(Boolean).join(" ");
+}
+const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const plain = (action: string) => {
+  const words = action.toLowerCase().replaceAll(/[._]/g, " ");
+  return words[0].toUpperCase() + words.slice(1);
+};
+
 export default function SecurityCenterPage() {
-  const { user, refreshUser } = useCorso();
+  const { user, authLoading } = useCorso();
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
-  const [controls, setControls] = useState<Record<string, unknown> | null>(null);
   const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
   const loading = Boolean(user) && loadedUserId !== user?.id;
@@ -41,7 +50,6 @@ export default function SecurityCenterPage() {
         const data = await res.json();
         setSessions(data.sessions || []);
         setAuditLogs(data.auditLogs || []);
-        setControls(data.securityControls || null);
       }
     } finally {
       setLoadedUserId(user.id);
@@ -57,7 +65,6 @@ export default function SecurityCenterPage() {
         if (!active || !data) return;
         setSessions(data.sessions || []);
         setAuditLogs(data.auditLogs || []);
-        setControls(data.securityControls || null);
       })
       .finally(() => {
         if (active) setLoadedUserId(user.id);
@@ -71,200 +78,97 @@ export default function SecurityCenterPage() {
     const res = await fetch("/api/security", { method: "DELETE" });
     if (res.ok) {
       const d = await res.json();
-      setBanner(`Revoked ${d.revokedCount} other active session(s).`);
+      setBanner(d.revokedCount === 1 ? "One other device was signed out." : `${d.revokedCount} other devices were signed out.`);
       loadSecurity();
     }
   };
 
-  const handleDemoLogin = async () => {
-    const res = await fetch("/api/auth/demo", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ role: "customer" }),
-    });
-    if (res.ok) await refreshUser();
-  };
-
   if (!user) {
     return (
-      <div className="mx-auto max-w-2xl px-4 py-16 text-center space-y-4">
-        <ShieldCheck className="mx-auto h-10 w-10 text-ok" />
-        <h1 className="font-display text-3xl font-semibold text-ink">
-          Security & Privacy Vault
-        </h1>
-        <p className="text-sm text-ink-2">
-          Sign in to inspect your revocable sessions, cryptographic audit logs,
-          and GDPR personal data export.
-        </p>
-        <div className="flex flex-wrap justify-center gap-3">
-          <button
-            type="button"
-            onClick={handleDemoLogin}
-            className="rounded-xl bg-ink px-5 py-3 text-sm font-semibold text-white cursor-pointer"
-          >
-            1-Click Demo Customer
-          </button>
-          <Link
-            href="/auth"
-            className="rounded-xl border border-line px-5 py-3 text-sm text-ink"
-          >
-            Sign In
-          </Link>
-        </div>
+      <div className="wrap py-20 lg:py-28">
+        {authLoading ? (
+          <h1 className="title-lg">Security</h1>
+        ) : (
+          <SignInPrompt title="Security">
+            <p>See every device that is signed in, everything that has happened on your account, and take a copy of it all.</p>
+          </SignInPrompt>
+        )}
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <span className="font-mono-tech text-xs text-ok">
-            Zero-Trust Defense & GDPR Compliance
-          </span>
-          <h1 className="mt-1 font-display text-3xl font-semibold text-ink">
-            Security Posture, Sessions & Audit Ledger
-          </h1>
-        </div>
-        <a
-          href="/api/security?export=1"
-          className="inline-flex items-center gap-2 rounded-xl bg-ok px-4 py-2.5 text-xs font-semibold text-white min-h-[42px]"
-        >
-          <Download className="h-4 w-4" />
-          <span>Download GDPR Data Export (JSON)</span>
+    <div className="wrap space-y-16 pb-24 pt-10 lg:pt-16">
+      <div className="flex flex-wrap items-end justify-between gap-5">
+        <h1 className="title-xl">Security</h1>
+        <a href="/api/security?export=1" className="btn btn-ink">
+          Download my data
         </a>
       </div>
 
-      {banner && (
-        <div className="rounded-xl border border-ok/40 bg-ok/10 px-4 py-2.5 text-xs text-ok">
-          {banner}
-        </div>
-      )}
-
-      {controls && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            {
-              title: "Password Hashing",
-              val: String(controls.passwordHashing),
-              icon: KeyRound,
-            },
-            {
-              title: "Session Transport",
-              val: String(controls.sessionTransport),
-              icon: Lock,
-            },
-            {
-              title: "Evidence Integrity",
-              val: String(controls.evidenceIntegrity),
-              icon: ShieldCheck,
-            },
-            {
-              title: "Payment Hygiene",
-              val: String(controls.paymentHygiene),
-              icon: ShieldAlert,
-            },
-          ].map((c) => {
-            const Icon = c.icon;
-            return (
-              <div
-                key={c.title}
-                className="rounded-2xl border border-line bg-card p-4 space-y-2"
-              >
-                <div className="flex items-center gap-2 text-xs font-semibold text-ok">
-                  <Icon className="h-4 w-4" />
-                  <span>{c.title}</span>
-                </div>
-                <p className="text-xs text-ink-2 leading-relaxed">{c.val}</p>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      <section aria-labelledby="keep-title">
+        <h2 id="keep-title" className="title-md mb-5">
+          How we look after it
+        </h2>
+        <dl className="grid gap-x-12 border-t border-line sm:grid-cols-2">
+          {PROMISES.map(([name, how]) => (
+            <div key={name} className="border-b border-line py-4">
+              <dt className="font-semibold">{name}</dt>
+              <dd className="mt-1 text-ink-2">{how}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
 
       {loading ? (
-        <div className="py-10 flex justify-center text-sm text-ink-2">
-          <Loader2 className="h-5 w-5 animate-spin mr-2" />
-          Loading security telemetry...
-        </div>
+        <p role="status" className="min-h-[30vh] text-ink-2">
+          Loading your account history
+        </p>
       ) : (
-        <div className="grid gap-6 lg:grid-cols-12">
-          {/* Active Sessions */}
-          <div className="lg:col-span-5 min-w-0 rounded-2xl border border-line bg-card p-5 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-xl font-semibold text-ink">
-                Database Sessions
+        <div className="grid gap-14 lg:grid-cols-[1fr_1.3fr] lg:gap-20">
+          <section aria-labelledby="devices-title" className="min-w-0">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
+              <h2 id="devices-title" className="title-md">
+                Signed-in devices
               </h2>
-              <button
-                type="button"
-                onClick={handleRevokeOthers}
-                className="inline-flex items-center gap-1 rounded-lg border border-bad/40 bg-bad/10 px-2.5 py-1.5 text-xs text-bad cursor-pointer"
-              >
-                <Trash2 className="h-3 w-3" />
-                <span>Revoke Others</span>
+              <button type="button" onClick={handleRevokeOthers} className="btn btn-line min-h-11">
+                Sign out the others
               </button>
             </div>
-            <div className="space-y-2.5 max-h-96 overflow-y-auto pr-1">
+            <p role="status" className={banner ? "mb-4 rounded-lg bg-ok/10 px-4 py-3 font-medium text-ok" : "sr-only"}>
+              {banner}
+            </p>
+            <ul className="border-t border-line">
               {sessions.map((s) => (
-                <div
-                  key={s.id}
-                  className="rounded-xl border border-line bg-ink/[0.04] p-3 text-xs space-y-1"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono-tech text-xs font-semibold text-ink">
-                      {s.isCurrent ? "Current Session" : s.id.slice(0, 14)}
-                    </span>
-                    <span
-                      className={`font-mono-tech text-xs ${
-                        s.revokedAt ? "text-bad" : "text-ok"
-                      }`}
-                    >
-                      {s.revokedAt ? "REVOKED" : "ACTIVE"}
-                    </span>
-                  </div>
-                  <div className="text-xs text-ink-3 truncate">
-                    {s.ipAddress} • {s.userAgent}
-                  </div>
-                </div>
+                <li key={s.id} className={`flex justify-between gap-4 border-b border-line py-3 ${s.revokedAt ? "text-ink-3" : ""}`}>
+                  <span>
+                    <strong className="block">{device(s.userAgent)}</strong>
+                    <span className="text-sm">since {when(s.createdAt)}</span>
+                  </span>
+                  <span className="shrink-0">{s.revokedAt ? "Signed out" : s.isCurrent ? "This one" : "Active"}</span>
+                </li>
               ))}
-            </div>
-          </div>
-
-          {/* Audit Logs */}
-          <div className="lg:col-span-7 min-w-0 rounded-2xl border border-line bg-card p-5 space-y-4">
-            <h2 className="font-display text-xl font-semibold text-ink">
-              Security Audit Trail
+            </ul>
+          </section>
+          <section aria-labelledby="history-title" className="min-w-0">
+            <h2 id="history-title" className="title-md mb-5">
+              What has happened
             </h2>
-            <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+            <ul className="max-h-[560px] overflow-y-auto border-t border-line" tabIndex={0} aria-labelledby="history-title">
               {auditLogs.map((log) => (
-                <div
-                  key={log.id}
-                  className="rounded-xl border border-line bg-ink/[0.04] p-3 text-xs flex flex-wrap items-start justify-between gap-2"
-                >
-                  <div className="space-y-0.5 min-w-0">
-                    <div className="font-mono-tech text-xs font-semibold text-heat">
-                      {log.action}
-                    </div>
-                    <div className="text-xs text-ink-2">
-                      {log.detail || `${log.resourceType}:${log.resourceId}`}
-                    </div>
-                  </div>
-                  <div className="text-right font-mono-tech text-xs">
-                    <div
-                      className={
-                        log.status === "success" ? "text-ok" : "text-bad"
-                      }
-                    >
-                      {log.status.toUpperCase()}
-                    </div>
-                    <div className="text-ink-3">
-                      {new Date(log.createdAt).toLocaleTimeString()}
-                    </div>
-                  </div>
-                </div>
+                <li key={log.id} className="grid gap-x-6 border-b border-line py-3 pr-3 sm:grid-cols-[1fr_auto]">
+                  <span>
+                    <strong>{plain(log.action)}</strong>
+                    {log.status !== "success" && <span className="ml-2 font-semibold text-bad">Refused</span>}
+                    {log.detail && <span className="block text-ink-2">{log.detail}</span>}
+                  </span>
+                  <time dateTime={log.createdAt} className="text-sm tabular-nums text-ink-2">
+                    {when(log.createdAt)}
+                  </time>
+                </li>
               ))}
-            </div>
-          </div>
+            </ul>
+          </section>
         </div>
       )}
     </div>

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { getClientIp, requireAuth } from "@/lib/auth";
+import { scoreOrder } from "@/lib/ml/snapshot";
 import {
   cancelOrderForUser,
   getOrderByIdForViewer,
@@ -27,7 +28,7 @@ export async function GET(
   if (!order) {
     return Response.json({ error: "Order not found" }, { status: 404 });
   }
-  return Response.json({ order });
+  return Response.json({ order, forecast: scoreOrder(order) });
 }
 
 export async function PATCH(

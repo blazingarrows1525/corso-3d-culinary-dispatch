@@ -83,9 +83,9 @@ export async function POST(request: Request) {
       threadId,
       senderType: "system",
       senderId: null,
-      senderName: "CORSO Dispatch Desk",
+      senderName: "CORSO",
       content:
-        "Live Human Support ticket opened. Online specialists in the Agent Console can see your order telemetry and respond in real time.",
+        "Your message is with our support team. They can see your order and will answer here.",
     });
   }
 

@@ -4,41 +4,21 @@ import Link from "next/link";
 import { useEffect } from "react";
 import { reportClientError } from "@/lib/observability";
 
-export default function RouteError({
-  error,
-  reset,
-}: {
-  error: Error & { digest?: string };
-  reset: () => void;
-}) {
+export default function RouteError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
     reportClientError(error, "app/error.tsx");
   }, [error]);
 
   return (
-    <div className="mx-auto max-w-xl px-6 py-20 text-center space-y-5">
-      <div className="font-mono-tech text-xs text-heat">
-        Telemetry Recovery Boundary
-      </div>
-      <h1 className="font-display text-3xl font-semibold text-ink">
-        Something interrupted this view
-      </h1>
-      <p className="text-sm text-ink-2">
-        {error.message || "Unexpected rendering fault captured by CORSO observability."}
-      </p>
-      <div className="flex justify-center gap-3">
-        <button
-          type="button"
-          onClick={reset}
-          className="rounded-xl bg-ink px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#2b3438] cursor-pointer"
-        >
-          Retry View
+    <div className="wrap space-y-6 py-20 lg:py-28">
+      <h1 className="title-lg">This page didn&rsquo;t load</h1>
+      <p className="lead">It is us, not you, and we have been told. Trying again often works.</p>
+      <div className="flex flex-wrap gap-3">
+        <button type="button" onClick={reset} className="btn btn-ink">
+          Try again
         </button>
-        <Link
-          href="/"
-          className="rounded-xl border border-line bg-ink/[0.04] px-5 py-2.5 text-sm font-medium text-ink hover:bg-ink/10"
-        >
-          Return Home
+        <Link href="/" className="btn btn-line">
+          Go home
         </Link>
       </div>
     </div>

@@ -2,17 +2,13 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import {
-  AlertTriangle,
-  Box,
-  Loader2,
-  Lock,
-  Send,
-  ShieldCheck,
-  Sparkles,
-} from "lucide-react";
+import { Temp } from "@/components/marketplace/DishCard";
 import { useCorso } from "@/components/providers/CorsoProvider";
+import { STATUS_LABEL } from "@/lib/order-status";
 import type { ChatAttachment, ChatThreadRecord, OrderRecord } from "@/lib/types";
+
+const PRIORITY: Record<string, string> = { urgent: "Urgent", high: "High", normal: "Normal", low: "Low" };
+const THREAD_STATUS = (s: string) => s.replaceAll("_", " ");
 
 export default function AgentConsolePage() {
   const { user } = useCorso();
@@ -155,35 +151,18 @@ export default function AgentConsolePage() {
 
   if (!isStaff) {
     return (
-      <div className="mx-auto max-w-2xl px-4 py-16 text-center space-y-5">
-        <div className="mx-auto w-fit rounded-2xl border border-ok/40 bg-ok/10 p-4 text-ok">
-          <Lock className="h-8 w-8" />
-        </div>
-        <h1 className="font-display text-3xl font-semibold text-ink">
-          Human Support Agent Workbench (RBAC Protected)
-        </h1>
-        <p className="text-sm text-ink-2">
-          This live queue interface requires <code>support_agent</code> or{" "}
-          <code>admin</code> clearance.
-          {user && (
-            <span>
-              {" "}
-              You are currently signed in as <strong>{user.role}</strong>.
-            </span>
-          )}
+      <div className="wrap space-y-6 py-20 lg:py-28">
+        <h1 className="title-lg">Support desk</h1>
+        <p className="lead">
+          This is where our support team answers customers. You need a staff account to open it
+          {user ? `, and ${user.name} is a ${user.role.replace("_", " ")} account.` : "."}
         </p>
-        <div className="flex flex-wrap justify-center gap-3">
-          <Link
-            href="/auth"
-            className="rounded-xl bg-ok px-5 py-3 text-sm font-semibold text-white hover:bg-[#084f3a]"
-          >
-            Sign In with Operator Credentials
+        <div className="flex flex-wrap gap-3">
+          <Link href="/auth" className="btn btn-ink">
+            Sign in as staff
           </Link>
-          <Link
-            href="/support"
-            className="rounded-xl border border-line px-5 py-3 text-sm text-ink"
-          >
-            Back to Customer Support
+          <Link href="/support" className="btn btn-line">
+            I need help
           </Link>
         </div>
       </div>
@@ -191,312 +170,181 @@ export default function AgentConsolePage() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <span className="font-mono-tech text-xs text-ok">
-            Live Specialist Workbench • {user?.name}
-          </span>
-          <h1 className="mt-1 font-display text-3xl font-semibold text-ink">
-            Human Support Agent Console
-          </h1>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={loadThreads}
-            className="rounded-xl border border-line bg-ink/[0.04] px-4 py-2 text-xs text-ink hover:bg-ink/10 cursor-pointer"
-          >
-            Refresh Queue
-          </button>
-          <Link
-            href="/support"
-            className="rounded-xl border border-line-strong bg-ink/8 px-4 py-2 text-xs text-heat"
-          >
-            Customer View
-          </Link>
-        </div>
+    <div className="wrap space-y-8 pb-20 pt-10">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <h1 className="title-lg">Support desk</h1>
+        <button type="button" onClick={loadThreads} className="btn btn-line">
+          Refresh
+        </button>
       </div>
 
       {loading ? (
-        <div className="py-16 flex justify-center text-sm text-ink-2">
-          <Loader2 className="h-5 w-5 animate-spin mr-2" />
-          Loading escalated & live human queue...
-        </div>
+        <p role="status" className="min-h-[50vh] text-ink-2">
+          Loading conversations
+        </p>
       ) : (
-        <div className="grid gap-5 lg:grid-cols-12">
-          {/* Queue List */}
-          <div className="lg:col-span-3 min-w-0 rounded-2xl border border-line bg-card p-4 space-y-3">
-            <div className="font-mono-tech text-xs text-ink-2">
-              Human Queue ({threads.length})
-            </div>
-            <div className="space-y-2 max-h-[560px] overflow-y-auto pr-1">
+        <div className="grid gap-6 lg:grid-cols-[260px_1fr_280px]">
+          <nav aria-label="Conversations" className="min-w-0">
+            <p className="mb-3 text-ink-2">{threads.length === 1 ? "1 conversation" : `${threads.length} conversations`}</p>
+            <ul className="max-h-[600px] space-y-2 overflow-y-auto">
               {threads.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setSelectedId(t.id)}
-                  className={`w-full rounded-xl border p-3 text-left transition cursor-pointer ${
-                    activeThread?.id === t.id
-                      ? "border-ok bg-ok/10"
-                      : "border-line bg-ink/[0.04] hover:border-line-strong"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="font-mono-tech text-xs text-heat">
-                      {t.priority}
+                <li key={t.id}>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(t.id)}
+                    aria-current={activeThread?.id === t.id || undefined}
+                    className="w-full cursor-pointer rounded-lg border border-line bg-card p-3.5 text-left hover:border-line-strong aria-[current]:border-ink aria-[current]:shadow-[inset_0_0_0_1px_var(--ink)]"
+                  >
+                    <strong className="block truncate">{t.subject}</strong>
+                    <span className="block truncate text-ink-2">{t.customerName}</span>
+                    <span className="mt-1 block text-sm">
+                      <span className={t.priority === "urgent" ? "font-semibold text-bad" : ""}>{PRIORITY[t.priority] ?? t.priority}</span>, {THREAD_STATUS(t.status)}
                     </span>
-                    <span className="font-mono-tech text-xs text-ok">
-                      {t.status.replace("_", " ")}
-                    </span>
-                  </div>
-                  <div className="mt-1 font-semibold text-xs text-ink truncate">
-                    {t.subject}
-                  </div>
-                  <div className="mt-0.5 text-xs text-ink-2">
-                    {t.customerName} {t.orderId ? `• ${t.orderId}` : ""}
-                  </div>
-                </button>
+                  </button>
+                </li>
               ))}
-            </div>
-          </div>
+            </ul>
+          </nav>
 
-          {/* Active Chat Conversation */}
-          <div className="lg:col-span-6 min-w-0 flex h-[620px] flex-col rounded-2xl border border-line bg-paper-2 overflow-hidden">
+          <section className="flex h-[640px] min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-card" aria-label="Conversation">
             {!activeThread ? (
-              <div className="flex-1 flex items-center justify-center text-sm text-ink-3">
-                Select a ticket from the queue.
-              </div>
+              <p className="m-auto text-ink-2">Pick a conversation.</p>
             ) : (
               <>
-                <div className="border-b border-line bg-card p-4 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h2 className="font-semibold text-sm text-ink">
-                        {activeThread.subject}
-                      </h2>
-                      <div className="text-xs text-ink-2">
-                        Customer: {activeThread.customerName} ({activeThread.customerEmail})
-                      </div>
+                <div className="space-y-3 border-b border-line p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h2 className="title-md">{activeThread.subject}</h2>
+                      <p className="text-ink-2">
+                        {activeThread.customerName}, {activeThread.customerEmail}
+                      </p>
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleThreadAction("claim")}
-                        className="min-h-[32px] rounded-lg border border-ok/40 bg-ok/10 px-2.5 py-1 text-xs font-medium text-ok cursor-pointer"
-                      >
-                        Claim
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" onClick={() => handleThreadAction("claim")} className="btn btn-line min-h-10 px-3">
+                        Take it
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => handleThreadAction("set_priority", "urgent")}
-                        className="min-h-[32px] rounded-lg border border-warn/40 bg-warn/10 px-2.5 py-1 text-xs font-medium text-warn cursor-pointer"
-                      >
-                        Urgent
+                      <button type="button" onClick={() => handleThreadAction("set_priority", "urgent")} className="btn btn-line min-h-10 px-3">
+                        Mark urgent
                       </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleThreadAction(
-                            activeThread.status === "resolved" ? "reopen" : "resolve"
-                          )
-                        }
-                        className="min-h-[32px] rounded-lg border border-line bg-ink/[0.04] px-2.5 py-1 text-xs text-ink cursor-pointer"
-                      >
+                      <button type="button" onClick={() => handleThreadAction(activeThread.status === "resolved" ? "reopen" : "resolve")} className="btn btn-line min-h-10 px-3">
                         {activeThread.status === "resolved" ? "Reopen" : "Resolve"}
                       </button>
                     </div>
                   </div>
-
                   {activeThread.handoffSummary && (
-                    <div className="rounded-xl border border-line-strong bg-ink/8 p-2.5 text-xs text-ink">
-                      <span className="font-mono-tech text-xs text-heat mr-1.5">
-                        AI Escalation Brief:
-                      </span>
-                      {activeThread.handoffSummary}
-                    </div>
+                    <p className="rounded-lg bg-paper-2 px-3.5 py-2.5">
+                      <strong>From the assistant.</strong> {activeThread.handoffSummary}
+                    </p>
                   )}
                 </div>
-
-                {/* Messages */}
-                <div className="flex-1 overflow-y-auto p-4 space-y-3">
-                  {activeThread.messages?.map((m) => {
-                    const isAgent = m.senderType === "human_agent";
-                    const isSystem = m.senderType === "system";
-                    if (isSystem) {
-                      return (
-                        <div
-                          key={m.id}
-                          className="rounded-lg bg-ink/[0.04] px-3 py-1.5 text-center text-xs text-ink-3"
-                        >
-                          {m.content}
-                        </div>
-                      );
-                    }
-                    return (
-                      <div
-                        key={m.id}
-                        className={`flex flex-col ${isAgent ? "items-end" : "items-start"}`}
-                      >
-                        <span className="mb-1 font-mono-tech text-xs text-ink-3">
+                <div className="flex-1 space-y-4 overflow-y-auto p-5" tabIndex={0} aria-label="Messages">
+                  {activeThread.messages?.map((m) =>
+                    m.senderType === "system" ? (
+                      <p key={m.id} className="text-center text-sm text-ink-2">
+                        {m.content}
+                      </p>
+                    ) : (
+                      <div key={m.id} className={`flex flex-col ${m.senderType === "human_agent" ? "items-end" : "items-start"}`}>
+                        <span className="mb-1 text-sm text-ink-2">
                           {m.senderName}
-                          {m.isInternalNote ? " • INTERNAL NOTE (PRIVATE)" : ""}
+                          {m.isInternalNote && ", staff only"}
                         </span>
-                        <div
-                          className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
-                            m.isInternalNote
-                              ? "border border-warn/40 bg-card text-warn"
-                              : isAgent
-                                ? "bg-ok text-white font-medium"
-                                : "border border-line bg-card text-ink"
-                          }`}
-                        >
-                          {m.content}
-                        </div>
+                        <p className={`max-w-[85%] whitespace-pre-line rounded-2xl px-4 py-2.5 ${m.isInternalNote ? "border border-dashed border-warn bg-warn/10" : m.senderType === "human_agent" ? "bg-ink text-white" : "bg-paper-2"}`}>{m.content}</p>
                       </div>
-                    );
-                  })}
+                    )
+                  )}
                 </div>
-
-                {/* Composer */}
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
                     sendReply();
                   }}
-                  className="border-t border-line bg-card p-3 space-y-2"
+                  className="space-y-3 border-t border-line p-4"
                 >
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <label className="inline-flex items-center gap-2 cursor-pointer text-ink-2">
-                      <input
-                        type="checkbox"
-                        checked={internalNote}
-                        onChange={(e) => setInternalNote(e.target.checked)}
-                        className="accent-[#f5b942]"
-                      />
-                      <span>
-                        Post as Internal Staff Note (hidden from customer)
-                      </span>
-                    </label>
-                  </div>
+                  <label className="inline-flex min-h-8 cursor-pointer items-center gap-2.5">
+                    <input type="checkbox" checked={internalNote} onChange={(e) => setInternalNote(e.target.checked)} className="h-5 w-5 accent-ink" />
+                    Note for staff only
+                  </label>
                   <div className="flex gap-2">
                     <input
                       type="text"
                       value={replyText}
                       onChange={(e) => setReplyText(e.target.value)}
-                      placeholder={
-                        internalNote
-                          ? "Write internal dispatch note..."
-                          : "Send live response to customer..."
-                      }
-                      className="flex-1 rounded-xl border border-line bg-ink/[0.04] px-3.5 py-2.5 text-xs text-ink focus:border-ok focus:outline-none"
+                      aria-label={internalNote ? "Staff note" : "Reply"}
+                      placeholder={internalNote ? "Only staff will see this" : `Write to ${activeThread.customerName}`}
+                      className="min-h-12 min-w-0 flex-1 rounded-lg border border-line-strong bg-card px-3.5 placeholder:text-ink-3"
                     />
-                    <button
-                      type="submit"
-                      disabled={sending || !replyText.trim()}
-                      className="rounded-xl bg-ok px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-45 cursor-pointer inline-flex items-center gap-1.5"
-                    >
-                      <Send className="h-3.5 w-3.5" />
-                      <span>Send</span>
+                    <button type="submit" disabled={sending || !replyText.trim()} className="btn btn-ink">
+                      Send
                     </button>
                   </div>
                 </form>
               </>
             )}
-          </div>
+          </section>
 
-          {/* Right Context & Macros */}
-          <div className="lg:col-span-3 min-w-0 space-y-4">
-            <div className="rounded-2xl border border-line bg-card p-4 space-y-3">
-              <div className="flex items-center gap-2 text-xs font-semibold text-ok">
-                <Sparkles className="h-4 w-4" />
-                <span>Specialist Resolution Macros</span>
-              </div>
+          <aside className="min-w-0 space-y-8">
+            <section aria-labelledby="quick-title">
+              <h2 id="quick-title" className="mb-3 font-semibold">
+                Quick replies
+              </h2>
               <div className="space-y-2">
                 <button
                   type="button"
                   disabled={!activeThread}
                   onClick={() =>
                     sendReply(
-                      "I have verified your thermal seal and prioritized courier dispatch. Attaching your live telemetry proof card below.",
+                      "I have checked your box and asked the rider to come straight to you. Its latest reading is attached.",
                       effectiveLinkedOrder
                         ? [
                             {
                               type: "evidence_snapshot",
-                              title: `Verified Custody • ${effectiveLinkedOrder.id}`,
-                              subtitle: `${effectiveLinkedOrder.currentTempC}°C • Seal ${effectiveLinkedOrder.sealCode}`,
+                              title: `Latest reading, ${effectiveLinkedOrder.id}`,
+                              subtitle: `${effectiveLinkedOrder.currentTempC} °C, seal ${effectiveLinkedOrder.sealCode}`,
                               data: { orderId: effectiveLinkedOrder.id },
                             },
                           ]
                         : []
                     )
                   }
-                  className="w-full rounded-xl border border-line bg-ink/[0.04] p-2.5 text-left text-xs text-ink hover:border-ok/40 cursor-pointer"
+                  className="w-full cursor-pointer rounded-lg border border-line-strong p-3.5 text-left hover:border-ink"
                 >
-                  <div className="font-semibold">Attach Telemetry & Prioritize</div>
-                  <div className="text-xs text-ink-2">
-                    Sends custody card + dispatch confirmation
-                  </div>
+                  <strong className="block">Send the latest reading</strong>
+                  <span className="text-ink-2">With a word that the rider is on it</span>
                 </button>
-
                 <button
                   type="button"
                   disabled={!activeThread}
                   onClick={() =>
-                    sendReply(
-                      "Apologies for the delay—I've applied a 20% goodwill credit code (`CORSO3D`) to your account and notified the courier.",
-                      [
-                        {
-                          type: "promo_card",
-                          title: "CORSO3D — 20% Specialist Credit",
-                          subtitle: "Issued by Live Support Desk",
-                          data: { code: "CORSO3D" },
-                        },
-                      ]
-                    )
+                    sendReply("I am sorry about the wait. Here is 20% off your next order.", [
+                      { type: "promo_card", title: "CORSO3D", subtitle: "20% off your next order", data: { code: "CORSO3D" } },
+                    ])
                   }
-                  className="w-full rounded-xl border border-line bg-ink/[0.04] p-2.5 text-left text-xs text-ink hover:border-line-strong cursor-pointer"
+                  className="w-full cursor-pointer rounded-lg border border-line-strong p-3.5 text-left hover:border-ink"
                 >
-                  <div className="font-semibold">Issue 20% Credit Macro</div>
-                  <div className="text-xs text-ink-2">
-                    Sends promo voucher card to customer
-                  </div>
+                  <strong className="block">Apologise with 20% off</strong>
+                  <span className="text-ink-2">Sends the code CORSO3D</span>
                 </button>
               </div>
-            </div>
-
-            {effectiveLinkedOrder ? (
-              <div className="rounded-2xl border border-line bg-card p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono-tech text-xs text-heat">
-                    Linked Order Telemetry
-                  </span>
-                  <ShieldCheck className="h-4 w-4 text-ok" />
-                </div>
-                <div className="text-sm font-mono-tech font-bold text-ink">
-                  {effectiveLinkedOrder.id}
-                </div>
-                <div className="text-xs text-ink-2 space-y-1">
-                  <div>Status: {effectiveLinkedOrder.status}</div>
-                  <div>Temp: {effectiveLinkedOrder.currentTempC}°C (target {effectiveLinkedOrder.targetTempC}°C)</div>
-                  <div>Seal: {effectiveLinkedOrder.sealCode} ({effectiveLinkedOrder.sealIntact ? "Intact" : "Alert"})</div>
-                  <div>Drop: {effectiveLinkedOrder.deliveryAddress}</div>
-                </div>
-                <Link
-                  href={`/orders/${effectiveLinkedOrder.id}`}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-ink py-2 text-xs font-semibold text-white"
-                >
-                  <Box className="h-3.5 w-3.5" />
-                  <span>Inspect 3D Twin</span>
+            </section>
+            {effectiveLinkedOrder && (
+              <section aria-labelledby="linked-title">
+                <h2 id="linked-title" className="mb-3 font-semibold">
+                  Their order
+                </h2>
+                <p>
+                  {STATUS_LABEL[effectiveLinkedOrder.status]}, <Temp c={effectiveLinkedOrder.currentTempC} />
+                </p>
+                <p className="mt-1 text-ink-2">
+                  {effectiveLinkedOrder.restaurantName} to {effectiveLinkedOrder.deliveryAddress}. Seal{" "}
+                  {effectiveLinkedOrder.sealIntact ? "unbroken" : "reported broken"}.
+                </p>
+                <Link href={`/orders/${effectiveLinkedOrder.id}`} className="btn btn-line mt-4">
+                  Open the order
                 </Link>
-              </div>
-            ) : (
-              <div className="rounded-2xl border border-line bg-card p-4 text-xs text-ink-3 flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4" />
-                <span>No order linked to selected ticket.</span>
-              </div>
+              </section>
             )}
-          </div>
+          </aside>
         </div>
       )}
     </div>

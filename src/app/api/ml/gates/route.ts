@@ -3,7 +3,7 @@ import { checkSharedRateLimit, getClientIp } from "@/lib/auth";
 import { runMlInference } from "@/lib/ml/engine";
 import { getMlGatesSnapshot } from "@/lib/ml/snapshot";
 
-const StressTestSchema = z.object({
+const RideSchema = z.object({
   targetTempC: z.number().min(-30).max(130),
   distanceKm: z.number().min(0.1).max(40),
   courierSpeedKmh: z.number().min(1).max(120),
@@ -14,7 +14,10 @@ const StressTestSchema = z.object({
   gForcePeak: z.number().min(0.4).max(6),
   tiltJerkDegS: z.number().min(0).max(40).optional(),
   sustainedTiltSec: z.number().min(0).max(180).optional(),
-  thermalSlopeCMin: z.number().min(-5).max(5).optional(),
+  carried: z.number().int().min(1).max(8).optional(),
+  hourOfDay: z.number().int().min(0).max(23).optional(),
+  weekend: z.boolean().optional(),
+  promisedMin: z.number().min(10).max(120).optional(),
   district: z.string().min(2).max(64),
 });
 
@@ -24,11 +27,11 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  // Public stress-test endpoint: bound CPU use per client.
-  const rl = await checkSharedRateLimit(`ml-infer:${getClientIp(request)}`, 30, 60_000);
+  // Public, and called while people drag sliders. One answer costs about 20 microseconds.
+  const rl = await checkSharedRateLimit(`ml-infer:${getClientIp(request)}`, 120, 60_000);
   if (!rl.allowed) {
     return Response.json(
-      { error: "Too many inference requests. Try again shortly." },
+      { error: "That was a lot of questions at once. Try again in a moment." },
       { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
     );
   }
@@ -39,7 +42,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "Invalid JSON payload" }, { status: 400 });
   }
 
-  const parsed = StressTestSchema.safeParse(body);
+  const parsed = RideSchema.safeParse(body);
   if (!parsed.success) {
     return Response.json(
       { error: "Validation failed", issues: parsed.error.issues },
