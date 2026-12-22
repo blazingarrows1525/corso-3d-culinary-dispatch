@@ -1,59 +1,29 @@
 import crypto from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
-import bundledRegistryData from "./model-registry.json";
+import { temperatureAfter } from "@/lib/thermal";
+import custody from "./custody-model.json";
+import ride from "./ride-model.json";
 
-type RegistryShape = typeof bundledRegistryData;
+/**
+ * What the site predicts about a delivery, and how:
+ *
+ *  - Ride time and the chance of running late come from a model trained on real food
+ *    deliveries (`ml/train_ride_time.py`).
+ *  - Temperature at the door is a cooling law, not a model: the ride-time range goes in, a
+ *    temperature range comes out. It can never cross the outside temperature.
+ *  - Rough handling is a detector trained on simulated sensor readings (`ml/train_custody.py`).
+ */
 
-let cachedRegistry: RegistryShape | null = null;
-
-function getRegistryData(): RegistryShape {
-  if (cachedRegistry) return cachedRegistry;
-  try {
-    const diskPath = path.join(process.cwd(), "src", "lib", "ml", "model-registry.json");
-    if (fs.existsSync(diskPath)) {
-      cachedRegistry = JSON.parse(fs.readFileSync(diskPath, "utf8")) as RegistryShape;
-      return cachedRegistry;
-    }
-  } catch {
-    // Fallback to static bundle when filesystem file is unavailable
-  }
-  cachedRegistry = bundledRegistryData;
-  return cachedRegistry;
-}
-
-export interface HistTreeNodeSet {
+interface Tree {
   feature: number[];
-  numThreshold: number[];
+  threshold: number[];
   left: number[];
   right: number[];
-  isLeaf: number[];
   value: number[];
-}
-
-export interface HistModelSet {
-  baseline: number;
-  trees: HistTreeNodeSet[];
-}
-
-export interface DecisionTreeNodeSet {
-  childrenLeft: number[];
-  childrenRight: number[];
-  feature: number[];
-  threshold: number[];
-  value: number[];
-}
-
-export interface IsoTreeNodeSet {
-  childrenLeft: number[];
-  childrenRight: number[];
-  feature: number[];
-  threshold: number[];
-  leafDepth: number[];
 }
 
 export interface MlTelemetryInput {
   targetTempC: number;
+  /** Straight line, kitchen to door. */
   distanceKm: number;
   courierSpeedKmh: number;
   ambientTempC: number;
@@ -64,442 +34,233 @@ export interface MlTelemetryInput {
   district: string;
   tiltJerkDegS?: number;
   sustainedTiltSec?: number;
-  thermalSlopeCMin?: number;
+  /** Orders in the bag, this one included. */
+  carried?: number;
+  hourOfDay?: number;
+  weekend?: boolean;
+  promisedMin?: number;
 }
+
+export type GateStatus = "PASS" | "WARN" | "BLOCK";
 
 export interface RuntimeGateCheck {
   id: string;
   name: string;
-  status: "PASS" | "WARN" | "BLOCK";
+  status: GateStatus;
   detail: string;
 }
 
 export interface MlInferenceResult {
+  /** Nine rides in ten fall between `low` and `high`. */
+  rideMinutes: { low: number; mid: number; high: number };
   predictedArrivalTempC: number;
   predictedThermalDriftC: number;
   conformalLowerTempC: number;
   conformalUpperTempC: number;
-  conformalDriftLowC: number;
-  conformalDriftHighC: number;
   delayRiskProbability: number;
-  delayRiskRawRfProbability: number;
   anomalyScore: number;
   isCustodyAnomaly: boolean;
   districtInDistribution: boolean;
   artifactVerified: boolean;
   runtimeGates: RuntimeGateCheck[];
-  overallGateDecision: "PASS" | "WARN" | "BLOCK";
-  rawOutputs: {
-    driftC: number;
-    driftLowC: number;
-    driftHighC: number;
-    delayRisk: number;
-    rfProb: number;
-    anomalyScore: number;
-  };
+  overallGateDecision: GateStatus;
 }
 
-export const TRAINED_DISTRICTS = bundledRegistryData.districts as readonly string[];
+/** Where CORSO delivers. */
+export const TRAINED_DISTRICTS: readonly string[] = ["Flatiron", "SoHo", "Tribeca", "Chelsea", "Greenwich"];
 
-function canonicalJsonStringify(value: unknown): string {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => canonicalJsonStringify(item)).join(",")}]`;
-  }
+/** A rider at this speed is "typical", so their pace is 1. */
+export const TYPICAL_SPEED_KMH = 24.5;
+export const DEFAULT_PROMISE_MIN = 30;
+/** Food waits in the box for about a third of the time a rider waits at the kitchen. */
+const BOXED_SHARE_OF_WAIT = 0.35;
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const round = (v: number, digits: number) => Number(v.toFixed(digits));
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
   const obj = value as Record<string, unknown>;
-  const keys = Object.keys(obj).sort();
-  return `{${keys
-    .map((k) => `${JSON.stringify(k)}:${canonicalJsonStringify(obj[k])}`)
+  return `{${Object.keys(obj)
+    .sort()
+    .map((k) => `${JSON.stringify(k)}:${canonicalJson(obj[k])}`)
     .join(",")}}`;
 }
 
-export function computeCanonicalModelsSha256(
-  modelsObj: unknown = getRegistryData().models
-): string {
-  const canonical = canonicalJsonStringify(modelsObj);
-  return crypto.createHash("sha256").update(canonical, "utf8").digest("hex");
-}
+export const modelSha256 = (model: unknown) =>
+  crypto.createHash("sha256").update(canonicalJson(model), "utf8").digest("hex");
 
+let verified: boolean | undefined;
+/** Both model files still hash to what training wrote. Checked once, since they ship inside the build. */
 export function verifyModelArtifactIntegrity(): boolean {
-  const registryData = getRegistryData();
-  const digest = registryData.artifactSha256;
-  if (typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) {
-    return false;
-  }
-  const models = registryData.models;
-  if (
-    !models?.thermalDriftRegressor?.trees?.length ||
-    !models?.conformalQuantileLow?.trees?.length ||
-    !models?.conformalQuantileHigh?.trees?.length ||
-    !models?.delayClassifier?.trees?.length ||
-    !models?.anomalyDetector?.trees?.length
-  ) {
-    return false;
-  }
-  return computeCanonicalModelsSha256(models) === digest;
+  verified ??= [ride, custody].every((m) => modelSha256(m.model) === m.sha256);
+  return verified;
 }
 
-export function newtonPriorDriftC(input: {
-  targetTempC: number;
-  distanceKm: number;
-  courierSpeedKmh: number;
-  ambientTempC: number;
-  thermalVaultUpgrade: boolean;
-  prepWaitMin: number;
-}): number {
-  const transitHours =
-    input.distanceKm / Math.max(4.0, input.courierSpeedKmh) +
-    (input.prepWaitMin / 60.0) * 0.35;
-  const baseK = input.thermalVaultUpgrade ? 0.135 : 0.345;
-  const effectiveK = baseK * (1.0 + 0.024 * input.distanceKm);
-  const deltaEnv = Math.abs(input.targetTempC - input.ambientTempC);
-  return deltaEnv * (1.0 - Math.exp(-effectiveK * transitHours * 1.45));
-}
-
-export function deriveKinematicFeaturesFromTelemetry(
-  points: Array<{ tempC: number; tiltDeg: number; gForce: number; recordedAt: string }>,
-  fallback: { targetTempC: number; distanceKm: number; courierSpeedKmh: number; ambientTempC: number; thermalVaultUpgrade: boolean; prepWaitMin: number }
-): {
-  maxTiltDeg: number;
-  gForcePeak: number;
-  avgSpeedHint?: number;
-  tiltJerkDegS: number;
-  sustainedTiltSec: number;
-  thermalSlopeCMin: number;
-} {
-  if (!points || points.length === 0) {
-    const transitMin = Math.max(
-      6.0,
-      (fallback.distanceKm / Math.max(4.0, fallback.courierSpeedKmh)) * 60.0 +
-        fallback.prepWaitMin * 0.4
-    );
-    const sign = fallback.ambientTempC <= fallback.targetTempC ? -1 : 1;
-    const prior = newtonPriorDriftC(fallback);
-    return {
-      maxTiltDeg: 1.1,
-      gForcePeak: 1.03,
-      tiltJerkDegS: 0.45,
-      sustainedTiltSec: 0.5,
-      thermalSlopeCMin: Number(((sign * prior) / transitMin).toFixed(4)),
-    };
-  }
-
-  let maxTiltDeg = 0;
-  let gForcePeak = 1.0;
-  let tiltJerkDegS = 0.4;
-  let sustainedTiltSec = 0;
-
-  for (let i = 0; i < points.length; i += 1) {
-    const p = points[i];
-    if (p.tiltDeg > maxTiltDeg) maxTiltDeg = p.tiltDeg;
-    if (p.gForce > gForcePeak) gForcePeak = p.gForce;
-    if (i > 0) {
-      const prev = points[i - 1];
-      const dtSec = Math.max(
-        1.5,
-        Math.abs(Date.parse(p.recordedAt) - Date.parse(prev.recordedAt)) / 1000 || 30
-      );
-      const jerk = Math.abs(p.tiltDeg - prev.tiltDeg) / Math.min(8, dtSec);
-      if (jerk > tiltJerkDegS) tiltJerkDegS = jerk;
-      if (p.tiltDeg > 4.0) {
-        sustainedTiltSec += Math.min(20, dtSec);
-      }
-    } else if (p.tiltDeg > 4.0) {
-      sustainedTiltSec += 4;
-    }
-  }
-
-  let thermalSlopeCMin: number;
-  if (points.length >= 2) {
-    const first = points[0];
-    const last = points[points.length - 1];
-    const dtMin = Math.max(
-      4.0,
-      (Date.parse(last.recordedAt) - Date.parse(first.recordedAt)) / 60_000 || 10
-    );
-    thermalSlopeCMin = (last.tempC - first.tempC) / dtMin;
-  } else {
-    const transitMin = Math.max(
-      6.0,
-      (fallback.distanceKm / Math.max(4.0, fallback.courierSpeedKmh)) * 60.0
-    );
-    const sign = fallback.ambientTempC <= fallback.targetTempC ? -1 : 1;
-    thermalSlopeCMin = (sign * newtonPriorDriftC(fallback)) / transitMin;
-  }
-
-  return {
-    maxTiltDeg: Number(maxTiltDeg.toFixed(2)),
-    gForcePeak: Number(gForcePeak.toFixed(2)),
-    tiltJerkDegS: Number(tiltJerkDegS.toFixed(3)),
-    sustainedTiltSec: Number(sustainedTiltSec.toFixed(2)),
-    thermalSlopeCMin: Number(thermalSlopeCMin.toFixed(4)),
-  };
-}
-
-function traverseHistTree(tree: HistTreeNodeSet, vec: number[]): number {
-  let node = 0;
-  while (tree.isLeaf[node] === 0) {
-    const featIdx = tree.feature[node];
-    const thresh = tree.numThreshold[node];
-    node = vec[featIdx] < thresh ? tree.left[node] : tree.right[node];
-  }
-  return tree.value[node];
-}
-
-function predictHistModel(model: HistModelSet, vec: number[]): number {
-  let total = model.baseline;
-  for (const tree of model.trees) {
-    total += traverseHistTree(tree, vec);
+function sumTrees(trees: Tree[], x: number[]): number {
+  let total = 0;
+  for (const t of trees) {
+    let i = 0;
+    while (t.feature[i] !== -1) i = x[t.feature[i]] <= t.threshold[i] ? t.left[i] : t.right[i];
+    total += t.value[i];
   }
   return total;
 }
 
-function traverseRfTree(tree: DecisionTreeNodeSet, vec: number[]): number {
-  let node = 0;
-  while (tree.childrenLeft[node] !== -1) {
-    const featIdx = tree.feature[node];
-    const thresh = tree.threshold[node];
-    node = vec[featIdx] <= thresh ? tree.childrenLeft[node] : tree.childrenRight[node];
-  }
-  return tree.value[node];
+/** Natural log of the ride in minutes. Order: distanceKm, carried, pace, hour, weekend. */
+export const predictLogRide = (x: number[]) => sumTrees(ride.model.trees as Tree[], x);
+
+export function predictLate(logRide: number, minutesLeft: number): number {
+  const { logRide: a, logLeft: b, base } = ride.model.lateOdds;
+  return 1 / (1 + Math.exp(-(a * logRide + b * Math.log(Math.max(0.5, minutesLeft)) + base)));
 }
 
-function traverseIsoTree(tree: IsoTreeNodeSet, vec: number[]): number {
-  let node = 0;
-  while (tree.childrenLeft[node] !== -1) {
-    const featIdx = tree.feature[node];
-    const thresh = tree.threshold[node];
-    node = vec[featIdx] <= thresh ? tree.childrenLeft[node] : tree.childrenRight[node];
-  }
-  return tree.leafDepth[node];
-}
-
-function cFactor(n: number): number {
-  if (n <= 1) return 0;
-  if (n === 2) return 1;
-  return 2 * (Math.log(n - 1) + 0.5772156649) - (2 * (n - 1)) / n;
+/** Above zero means the ride looks careless. Order: tilt, g, jerk, seconds held over. */
+export function custodyScore(x: number[]): number {
+  const m = custody.model;
+  const scaled = x.map((v, i) => (v - m.center[i]) / m.scale[i]);
+  // The forest was trained on 32-bit inputs, so compare at the same precision.
+  const depth = sumTrees(m.trees as Tree[], scaled.map(Math.fround)) / m.trees.length;
+  return 2 ** (-depth / m.normalDepth) + m.offset;
 }
 
 export function resolveDistrictIndex(district: string): { index: number; inDistribution: boolean } {
-  const norm = district.trim().toLowerCase();
-  const idx = TRAINED_DISTRICTS.findIndex((d) => {
-    const ld = d.toLowerCase();
-    return norm === ld || norm.includes(ld);
-  });
-  return { index: idx === -1 ? -1 : idx, inDistribution: idx !== -1 };
+  const name = district.trim().toLowerCase();
+  const index = TRAINED_DISTRICTS.findIndex((d) => name.includes(d.toLowerCase()));
+  return { index, inDistribution: index !== -1 };
 }
 
-export function encodeFeatures(input: MlTelemetryInput): {
-  vector: number[];
-  districtInDistribution: boolean;
-} {
-  const dist = resolveDistrictIndex(input.district);
-  const transitMin = Math.max(
-    6.0,
-    (input.distanceKm / Math.max(4.0, input.courierSpeedKmh)) * 60.0 +
-      input.prepWaitMin * 0.4
-  );
-  const priorDrift = newtonPriorDriftC(input);
-  const signToAmbient = input.ambientTempC <= input.targetTempC ? -1 : 1;
-
-  // When single-snapshot stress testing omits sequence derivatives, compute consistent kinematics
-  const tiltJerk =
-    input.tiltJerkDegS ??
-    Number((0.35 + Math.max(0, input.maxTiltDeg - 2.2) * 0.62 + Math.max(0, input.gForcePeak - 1.2) * 2.4).toFixed(4));
-  const sustainedTilt =
-    input.sustainedTiltSec ??
-    Number((input.maxTiltDeg > 4.0 ? (input.maxTiltDeg - 2.5) * 1.85 : Math.max(0, input.maxTiltDeg * 0.45)).toFixed(4));
-  const thermalSlope =
-    input.thermalSlopeCMin ??
-    Number(((signToAmbient * priorDrift) / transitMin).toFixed(4));
-
+export function deriveKinematicFeaturesFromTelemetry(
+  points: Array<{ tiltDeg: number; gForce: number; recordedAt: string }>
+): { maxTiltDeg: number; gForcePeak: number; tiltJerkDegS: number; sustainedTiltSec: number } {
+  if (points.length === 0) return { maxTiltDeg: 1.1, gForcePeak: 1.03, tiltJerkDegS: 0.45, sustainedTiltSec: 0.5 };
+  let maxTiltDeg = 0;
+  let gForcePeak = 1;
+  let tiltJerkDegS = 0.4;
+  let sustainedTiltSec = 0;
+  points.forEach((p, i) => {
+    maxTiltDeg = Math.max(maxTiltDeg, p.tiltDeg);
+    gForcePeak = Math.max(gForcePeak, p.gForce);
+    const prev = points[i - 1];
+    const seconds = prev ? Math.max(1.5, Math.abs(Date.parse(p.recordedAt) - Date.parse(prev.recordedAt)) / 1000 || 30) : 4;
+    if (prev) tiltJerkDegS = Math.max(tiltJerkDegS, Math.abs(p.tiltDeg - prev.tiltDeg) / Math.min(8, seconds));
+    if (p.tiltDeg > 4) sustainedTiltSec += Math.min(20, seconds);
+  });
   return {
-    districtInDistribution: dist.inDistribution,
-    vector: [
-      input.targetTempC,
-      input.distanceKm,
-      input.courierSpeedKmh,
-      input.ambientTempC,
-      input.thermalVaultUpgrade ? 1 : 0,
-      input.prepWaitMin,
-      input.maxTiltDeg,
-      input.gForcePeak,
-      dist.index,
-      tiltJerk,
-      sustainedTilt,
-      thermalSlope,
-    ],
+    maxTiltDeg: round(maxTiltDeg, 2),
+    gForcePeak: round(gForcePeak, 2),
+    tiltJerkDegS: round(tiltJerkDegS, 3),
+    sustainedTiltSec: round(sustainedTiltSec, 2),
   };
 }
 
 export function runMlInference(input: MlTelemetryInput): MlInferenceResult {
-  const registryData = getRegistryData();
-  const { vector: vec, districtInDistribution } = encodeFeatures(input);
-  const artifactVerified = verifyModelArtifactIntegrity();
-  const models = registryData.models;
+  const { limits, errorQuantiles } = ride.model;
+  const carried = Math.round(clamp(input.carried ?? 1, limits.carried[0], limits.carried[1]));
+  const logRide = predictLogRide([
+    clamp(input.distanceKm, limits.distanceKm[0], limits.distanceKm[1]),
+    carried,
+    clamp(input.courierSpeedKmh / TYPICAL_SPEED_KMH, limits.pace[0], limits.pace[1]),
+    input.hourOfDay ?? 19,
+    input.weekend ? 1 : 0,
+  ]);
+  const [low, mid, high] = errorQuantiles[Math.min(carried, 4) - 1].map((e) => Math.exp(logRide + e));
 
-  // 1. Newton Cooling Physics Prior + Monotonic HGB Residual + Split CQR 90% Interval
-  const priorDrift = newtonPriorDriftC(input);
-  const rawDriftC = Math.max(
-    0,
-    priorDrift + predictHistModel(models.thermalDriftRegressor as HistModelSet, vec)
-  );
-  const cqrMargin = Number(models.conformalCqrMarginC ?? 0);
-  const rawDriftLowC = Math.max(
-    0,
-    priorDrift + predictHistModel(models.conformalQuantileLow as HistModelSet, vec) - cqrMargin
-  );
-  const rawDriftHighC = Math.max(
-    rawDriftLowC,
-    priorDrift + predictHistModel(models.conformalQuantileHigh as HistModelSet, vec) + cqrMargin
-  );
+  const arrival = (rideMin: number) =>
+    temperatureAfter(
+      input.targetTempC,
+      input.ambientTempC,
+      rideMin + input.prepWaitMin * BOXED_SHARE_OF_WAIT,
+      input.thermalVaultUpgrade
+    );
+  const [quick, usual, slow] = [arrival(low), arrival(mid), arrival(high)];
+  const drift = Math.abs(usual - input.targetTempC);
+  const late = predictLate(logRide, (input.promisedMin ?? DEFAULT_PROMISE_MIN) - input.prepWaitMin);
 
-  const signToAmbient = input.ambientTempC <= input.targetTempC ? -1 : 1;
-  const rawPredictedArrivalTempC = input.targetTempC + signToAmbient * rawDriftC;
-  const rawTempA = input.targetTempC + signToAmbient * rawDriftLowC;
-  const rawTempB = input.targetTempC + signToAmbient * rawDriftHighC;
-  const rawTempLo = Math.min(rawTempA, rawTempB);
-  const rawTempHi = Math.max(rawTempA, rawTempB);
+  const tilt = input.maxTiltDeg;
+  const g = input.gForcePeak;
+  const score = custodyScore([
+    tilt,
+    g,
+    input.tiltJerkDegS ?? 0.35 + Math.max(0, tilt - 2.2) * 0.62 + Math.max(0, g - 1.2) * 2.4,
+    input.sustainedTiltSec ?? (tilt > 4 ? (tilt - 2.5) * 1.85 : tilt * 0.45),
+  ]);
 
-  // 2. Random Forest + Out-of-Group Platt Sigmoid Calibration Delay Classifier
-  const dClf = models.delayClassifier;
-  let probSum = 0;
-  for (const tree of dClf.trees as DecisionTreeNodeSet[]) {
-    probSum += traverseRfTree(tree, vec);
-  }
-  const rawRfProb = probSum / dClf.trees.length;
-  const logit = dClf.plattCoef * rawRfProb + dClf.plattIntercept;
-  const calProb = 1 / (1 + Math.exp(-logit));
-
-  // 3. Kinematic Time-Series IsolationForest Custody Anomaly Detector
-  const aDet = models.anomalyDetector;
-  const aVec = aDet.featureIndices.map(
-    (colIdx, j) =>
-      (vec[colIdx] - aDet.robustCenter[j]) / Math.max(1e-9, aDet.robustScale[j])
-  );
-  let depthSum = 0;
-  for (const tree of aDet.trees as IsoTreeNodeSet[]) {
-    depthSum += traverseIsoTree(tree, aVec);
-  }
-  const avgDepth = depthSum / aDet.trees.length;
-  const cNorm = cFactor(aDet.maxSamples);
-  const isoS = Math.pow(2, -avgDepth / cNorm);
-  const decisionFunc = -isoS - aDet.offset;
-  const rawAnomalyScore = -decisionFunc;
-  const isCustodyAnomaly = decisionFunc < 0;
-
-  // 4. Runtime Domain, OOD, Integrity & SLA Gates
-  const physicalInBounds =
-    vec.every((n) => Number.isFinite(n)) &&
-    input.distanceKm >= 0.1 &&
-    input.distanceKm <= 20 &&
+  const { inDistribution } = resolveDistrictIndex(input.district);
+  const intact = verifyModelArtifactIntegrity();
+  const plausible =
+    [input.targetTempC, input.ambientTempC, input.prepWaitMin, tilt, g, late, score].every(Number.isFinite) &&
+    input.distanceKm >= limits.distanceKm[0] &&
+    input.distanceKm <= limits.distanceKm[1] &&
     input.courierSpeedKmh >= 1 &&
-    input.courierSpeedKmh <= 85 &&
-    input.targetTempC >= -10 &&
-    input.targetTempC <= 110 &&
-    input.ambientTempC >= -20 &&
-    input.ambientTempC <= 50;
-
-  const domainStatus: "PASS" | "BLOCK" =
-    physicalInBounds && districtInDistribution && artifactVerified ? "PASS" : "BLOCK";
-
-  const predictedThermalDriftC = Number(rawDriftC.toFixed(2));
-  const predictedArrivalTempC = Number(rawPredictedArrivalTempC.toFixed(2));
-  const conformalDriftLowC = Number(rawDriftLowC.toFixed(2));
-  const conformalDriftHighC = Number(rawDriftHighC.toFixed(2));
-  const conformalLowerTempC = Number(rawTempLo.toFixed(2));
-  const conformalUpperTempC = Number(rawTempHi.toFixed(2));
-  const anomalyScore = Number(rawAnomalyScore.toFixed(4));
+    input.courierSpeedKmh <= 85;
 
   const runtimeGates: RuntimeGateCheck[] = [
     {
       id: "RUNTIME_OOD_AND_INTEGRITY_CONTRACT",
-      name: "OOD Domain & Artifact SHA-256 Gate",
-      status: domainStatus,
-      detail: !artifactVerified
-        ? "Model artifact canonical SHA-256 verification failed"
-        : !districtInDistribution
-          ? `Out-of-distribution district "${input.district}" outside trained service envelope (${TRAINED_DISTRICTS.join(", ")})`
-          : !physicalInBounds
-            ? "Out-of-bounds or non-finite physical sensor reading detected"
-            : `Canonical SHA-256 verified • in-distribution district (${TRAINED_DISTRICTS[vec[8]]})`,
+      name: "Inside what we know",
+      status: inDistribution && plausible && intact ? "PASS" : "BLOCK",
+      detail: !intact
+        ? "The model file has changed since it was trained."
+        : !inDistribution
+          ? `${input.district} is outside the area we deliver to.`
+          : !plausible
+            ? `We only have evidence for rides of ${limits.distanceKm[1]} km or less at a believable speed.`
+            : "The area and distance are both covered by the data.",
     },
     {
       id: "THERMAL_EXCURSION_CQR_GATE",
-      name: "Thermal Excursion & 90% CQR Bound Gate",
-      status:
-        rawDriftC <= 3.0
-          ? "PASS"
-          : rawDriftC <= 5.5
-            ? "WARN"
-            : "BLOCK",
-      detail: `Pred drift ${predictedThermalDriftC}°C • 90% CQR [${conformalLowerTempC}°C, ${conformalUpperTempC}°C] (${registryData.metrics.thermal.conformalEmpiricalCoveragePct}% empirical coverage)`,
+      name: "Temperature at the door",
+      status: drift <= 4 ? "PASS" : drift <= 8 ? "WARN" : "BLOCK",
+      detail: `${usual.toFixed(1)} °C most likely, ${Math.min(quick, slow).toFixed(1)} to ${Math.max(quick, slow).toFixed(1)} °C for nine rides in ten.`,
     },
     {
       id: "CALIBRATED_SLA_RISK_GATE",
-      name: "Platt Calibrated Late-SLA Gate",
-      status: calProb < 0.35 ? "PASS" : calProb < 0.65 ? "WARN" : "BLOCK",
-      detail: `Calibrated late risk ${(calProb * 100).toFixed(1)}% (Holdout ECE ${registryData.metrics.delay.ece})`,
+      name: "On time",
+      status: late < 0.35 ? "PASS" : late < 0.65 ? "WARN" : "BLOCK",
+      detail: `${Math.round(late * 100)} in 100 rides like this one would miss the promise.`,
     },
     {
       id: "ISOLATION_KINEMATIC_GATE",
-      name: "Kinematic Time-Series IsolationForest Gate",
-      status: !isCustodyAnomaly ? "PASS" : "BLOCK",
-      detail: !isCustodyAnomaly
-        ? `Nominal kinematics (tilt ${input.maxTiltDeg}°, jerk ${vec[9].toFixed(2)}°/s, sustained ${vec[10].toFixed(1)}s, score ${anomalyScore})`
-        : `Custody shock anomaly (score ${anomalyScore} > 0; tilt ${input.maxTiltDeg}°, jerk ${vec[9].toFixed(2)}°/s, sustained ${vec[10].toFixed(1)}s)`,
+      name: "Careful ride",
+      status: score > 0 ? "BLOCK" : "PASS",
+      detail:
+        score > 0
+          ? `A ${tilt.toFixed(1)}° tilt and a ${g.toFixed(2)} g knock don't look like a careful ride.`
+          : `A ${tilt.toFixed(1)}° tilt and a ${g.toFixed(2)} g knock are normal for the road.`,
     },
   ];
 
-  const overallGateDecision = runtimeGates.some((g) => g.status === "BLOCK")
-    ? "BLOCK"
-    : runtimeGates.some((g) => g.status === "WARN")
-      ? "WARN"
-      : "PASS";
-
   return {
-    predictedArrivalTempC,
-    predictedThermalDriftC,
-    conformalLowerTempC,
-    conformalUpperTempC,
-    conformalDriftLowC,
-    conformalDriftHighC,
-    delayRiskProbability: Number(calProb.toFixed(4)),
-    delayRiskRawRfProbability: Number(rawRfProb.toFixed(4)),
-    anomalyScore,
-    isCustodyAnomaly,
-    districtInDistribution,
-    artifactVerified,
+    rideMinutes: { low: round(low, 1), mid: round(mid, 1), high: round(high, 1) },
+    predictedArrivalTempC: round(usual, 2),
+    predictedThermalDriftC: round(drift, 2),
+    conformalLowerTempC: round(Math.min(quick, slow), 2),
+    conformalUpperTempC: round(Math.max(quick, slow), 2),
+    delayRiskProbability: round(late, 4),
+    anomalyScore: round(score, 4),
+    isCustodyAnomaly: score > 0,
+    districtInDistribution: inDistribution,
+    artifactVerified: intact,
     runtimeGates,
-    overallGateDecision,
-    rawOutputs: {
-      driftC: rawDriftC,
-      driftLowC: rawDriftLowC,
-      driftHighC: rawDriftHighC,
-      delayRisk: calProb,
-      rfProb: rawRfProb,
-      anomalyScore: rawAnomalyScore,
-    },
+    overallGateDecision:
+      (["BLOCK", "WARN"] as const).find((s) => runtimeGates.some((gate) => gate.status === s)) ?? "PASS",
   };
 }
 
+/** Everything about the models except the models themselves. */
 export function getMlRegistryReport() {
-  const registryData = getRegistryData();
   return {
-    modelVersion: registryData.modelVersion,
-    trainedAt: registryData.trainedAt,
-    promotionStatus: registryData.promotionStatus,
-    artifactSha256: registryData.artifactSha256,
+    modelVersion: `ride ${ride.version}, custody ${custody.version}`,
+    source: ride.source,
+    licence: ride.licence,
+    acknowledgement: ride.acknowledgement,
     runtimeIntegrityOk: verifyModelArtifactIntegrity(),
-    runtimeTag: registryData.artifactSha256.slice(0, 12),
-    datasetSamples: registryData.datasetSamples,
-    trainSamples: registryData.trainSamples,
-    calibrationSamples: registryData.calibrationSamples,
-    holdoutSamples: registryData.holdoutSamples,
-    districts: registryData.districts,
-    gates: registryData.gates,
-    metrics: registryData.metrics,
+    artifactSha256: ride.sha256,
+    counts: ride.counts,
+    gates: ride.checks,
+    ride: ride.metrics,
+    custody: custody.metrics,
   };
 }

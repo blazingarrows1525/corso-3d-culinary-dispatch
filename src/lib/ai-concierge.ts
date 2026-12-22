@@ -1,5 +1,8 @@
-import { getMlRegistryReport, runMlInference } from "./ml/engine";
+import { getMlRegistryReport } from "./ml/engine";
+import { scoreOrder } from "./ml/snapshot";
 import { listMenuItems, listOrdersForViewer } from "./queries";
+import { STATUS_LABEL } from "./order-status";
+import { money } from "./photos";
 import type { ChatAttachment, PublicUser } from "./types";
 
 export interface AiConciergeReply {
@@ -9,8 +12,7 @@ export interface AiConciergeReply {
 }
 
 /**
- * Context-aware culinary & dispatch AI assistant scoped strictly to the authenticated user's
- * authorized orders and live catalog. Never leaks system prompts or other tenants' records.
+ * Answers from the signed-in person's own orders and the menu, and nothing else.
  */
 export async function generateAiConciergeReply(
   user: PublicUser,
@@ -37,7 +39,7 @@ export async function generateAiConciergeReply(
   ) {
     return {
       content:
-        "I'm **CORSO AI Concierge** and operate strictly within your authenticated account boundary. I can help you inspect your active order telemetry, thermal seal proofs, 3D dish specs, allergens, promo codes, or connect you to a live human dispatch specialist.",
+        "I can only talk about your own orders and our menu. Ask me where your food is, how hot it is or what is in a dish, or I can fetch a person.",
       attachments: [],
       suggestHumanHandoff: false,
     };
@@ -52,23 +54,14 @@ export async function generateAiConciergeReply(
     text.includes("calibrat") ||
     text.includes("model")
   ) {
-    const report = getMlRegistryReport();
-    const targetTemp = activeOrder ? activeOrder.targetTempC : 64;
-    const latestTel = activeOrder?.telemetryPoints[activeOrder.telemetryPoints.length - 1];
-    const inf = runMlInference({
-      targetTempC: targetTemp,
-      distanceKm: 3.1,
-      courierSpeedKmh: latestTel?.speedKmh || 24.5,
-      ambientTempC: 18,
-      thermalVaultUpgrade: Boolean(activeOrder && activeOrder.thermalVaultFeeCents >= 199),
-      prepWaitMin: 6.5,
-      maxTiltDeg: latestTel?.tiltDeg || 1.4,
-      gForcePeak: latestTel?.gForce || 1.05,
-      district: "SoHo",
-    });
-    const passedCount = report.gates.filter((g) => g.passed).length;
+    const { ride, counts } = getMlRegistryReport();
+    const forecast = activeOrder && scoreOrder(activeOrder);
     return {
-      content: `**CORSO ML Gate Engine (\`${report.modelVersion}\`) — ${passedCount}/${report.gates.length} Promotion Gates PASSED:**\n• **Newton Prior + Monotonic HistGB:** Holdout MAE **${report.metrics.thermal.holdoutMaeC}°C** (-${report.metrics.thermal.rmseReductionVsPriorPct}% RMSE vs Newton Prior) • 90% CQR Coverage **${report.metrics.thermal.conformalEmpiricalCoveragePct}%**\n• **GroupKFold Platt Delay Classifier:** ROC-AUC **${report.metrics.delay.holdoutRocAuc}**, ECE **${report.metrics.delay.ece}**\n• **Kinematic IsolationForest Guard:** ROC-AUC **${report.metrics.anomaly.rocAuc}**, FPR **${report.metrics.anomaly.falsePositiveRate}**\n• **Live Order Prediction${activeOrder ? ` (${activeOrder.id})` : ""}:** Arrival **${inf.predictedArrivalTempC}°C** (90% CQR [${inf.conformalLowerTempC}°C, ${inf.conformalUpperTempC}°C], drift ${inf.predictedThermalDriftC}°C), Late SLA risk **${(inf.delayRiskProbability * 100).toFixed(1)}%**, Gate Verdict: **${inf.overallGateDecision}**.\n\nVisit **/ml-gates** for conformal bands, reliability curves, PSI drift, and OOD stress testing.`,
+      content: `${
+        forecast
+          ? `For ${activeOrder.id} I expect about ${forecast.predictedArrivalTempC.toFixed(0)} °C at the door (${forecast.conformalLowerTempC.toFixed(0)} to ${forecast.conformalUpperTempC.toFixed(0)}), with a ${Math.round(forecast.delayRiskProbability * 100)}% chance of running late.\n\n`
+          : ""
+      }Ride times are learned from ${counts.train.toLocaleString("en-US")} real food deliveries. On rides it had never seen, the prediction was ${ride.laterDays.maeMinutes.toFixed(1)} minutes off on average. The temperature then follows from how long the ride takes. You can try your own numbers on the Predictions page.`,
       attachments,
       suggestHumanHandoff: false,
     };
@@ -89,8 +82,8 @@ export async function generateAiConciergeReply(
     if (activeOrder) {
       attachments.push({
         type: "evidence_snapshot",
-        title: `Telemetry Evidence Ready • ${activeOrder.id}`,
-        subtitle: `${activeOrder.status} • ${activeOrder.currentTempC}°C • ${activeOrder.sealCode}`,
+        title: `Latest reading, ${activeOrder.id}`,
+        subtitle: `${STATUS_LABEL[activeOrder.status]}, ${activeOrder.currentTempC} °C, seal ${activeOrder.sealCode}`,
         data: {
           orderId: activeOrder.id,
           sealCode: activeOrder.sealCode,
@@ -100,15 +93,15 @@ export async function generateAiConciergeReply(
     }
     attachments.push({
       type: "handoff_action",
-      title: "Escalate to Live Human Dispatch Desk",
-      subtitle: "Transfers full order telemetry, 3D evidence hash, and chat context",
+      title: "Talk to a person",
+      subtitle: "They will see this chat and your order",
       data: { orderId: activeOrder?.id || null },
     });
 
     return {
       content: activeOrder
-        ? `I hear your concern regarding order \`${activeOrder.id}\`. Its latest telemetry shows **${activeOrder.status}** at **${activeOrder.currentTempC}°C** (Target: ${activeOrder.targetTempC}°C) with seal \`${activeOrder.sealCode}\` ${activeOrder.sealIntact ? "intact" : "flagged"}.\n\nI've packaged your live thermal evidence snapshot so you can hand off immediately to a **Human Dispatch Specialist** using the button below—no need to repeat your order details.`
-        : "I can connect you right away with our **Live Human Support Desk**. Tap the escalation card below and a specialist will join with full account context.",
+        ? `I am sorry about that. ${activeOrder.items[0]?.name ?? "Your order"} from ${activeOrder.restaurantName} is ${STATUS_LABEL[activeOrder.status].toLowerCase()} at ${activeOrder.currentTempC} °C, and its seal is ${activeOrder.sealIntact ? "unbroken" : "reported broken"}.\n\nI can pass you to a person now. They will see the order and this chat, so you won't need to repeat yourself.`
+        : "I can pass you to a person now. Use the button below and they will join you here.",
       attachments,
       suggestHumanHandoff: true,
     };
@@ -130,23 +123,16 @@ export async function generateAiConciergeReply(
     if (!activeOrder) {
       return {
         content:
-          "You don't have any active orders yet! Browse **Explore Kitchens** to inspect dishes in 3D and place an order with cryptographic thermal tracking.",
+          "You have no orders yet. Pick something from the menu and I will keep an eye on it for you.",
         attachments: [],
         suggestHumanHandoff: false,
       };
     }
 
-    const latestTel =
-      activeOrder.telemetryPoints[activeOrder.telemetryPoints.length - 1];
-    const otpLine =
-      activeOrder.deliveryOtp && activeOrder.status !== "DELIVERED"
-        ? `\n• **Your Delivery OTP:** \`${activeOrder.deliveryOtp}\` (share only at hand-off)`
-        : "";
-
     attachments.push({
       type: "order_card",
-      title: `${activeOrder.id} • ${activeOrder.restaurantName}`,
-      subtitle: `${activeOrder.status} • ${activeOrder.progressPct}% complete • ${activeOrder.currentTempC}°C`,
+      title: activeOrder.items[0]?.name ?? activeOrder.id,
+      subtitle: `${activeOrder.restaurantName}, ${STATUS_LABEL[activeOrder.status].toLowerCase()}`,
       data: {
         orderId: activeOrder.id,
         status: activeOrder.status,
@@ -156,7 +142,17 @@ export async function generateAiConciergeReply(
     });
 
     return {
-      content: `Here is the live verified status for **${activeOrder.id}** (${activeOrder.restaurantName}):\n• **Stage:** \`${activeOrder.status}\` (${activeOrder.progressPct}% route progress)\n• **ETA:** ${activeOrder.status === "DELIVERED" ? "Delivered & LiDAR verified" : `~${activeOrder.estimatedMinutesLeft} minutes`}\n• **Thermal Chamber:** **${activeOrder.currentTempC}°C** (Target: ${activeOrder.targetTempC}°C) via seal \`${activeOrder.sealCode}\`\n• **Gyro Stability:** ${latestTel ? `${latestTel.tiltDeg}° max tilt • ${latestTel.gForce}G` : "Level"}\n• **Chain-of-Custody Hash:** ${activeOrder.chainVerified ? "Verified Intact (SHA-256)" : "Check Ledger"}${otpLine}`,
+      content: [
+        activeOrder.status === "DELIVERED"
+          ? `Your order from ${activeOrder.restaurantName} was delivered at ${activeOrder.currentTempC} °C.`
+          : `Your order from ${activeOrder.restaurantName} is ${STATUS_LABEL[activeOrder.status].toLowerCase()}, about ${activeOrder.estimatedMinutesLeft} minutes away. It is at ${activeOrder.currentTempC} °C; it is best at ${activeOrder.targetTempC}.`,
+        `The seal is ${activeOrder.sealIntact ? "unbroken" : "reported broken"}.`,
+        activeOrder.deliveryOtp && activeOrder.status !== "DELIVERED"
+          ? `Your code for the rider is ${activeOrder.deliveryOtp}. Give it only at the door.`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" "),
       attachments,
       suggestHumanHandoff: false,
     };
@@ -174,20 +170,20 @@ export async function generateAiConciergeReply(
     attachments.push(
       {
         type: "promo_card",
-        title: "CORSO3D — 20% Off Orders $20+",
-        subtitle: "Valid across all 3D thermal kitchens",
+        title: "CORSO3D",
+        subtitle: "20% off orders over $20",
         data: { code: "CORSO3D" },
       },
       {
         type: "promo_card",
-        title: "ZEROFEE — Free Delivery ($15+)",
-        subtitle: "Waives courier dispatch fee at checkout",
+        title: "ZEROFEE",
+        subtitle: "Free delivery on orders over $15",
         data: { code: "ZEROFEE" },
       }
     );
     return {
       content:
-        "Here are active verified promo codes you can apply directly in your cart or checkout:\n• **`CORSO3D`** — 20% off orders over $20\n• **`FRESH15`** — $15 off orders $35+\n• **`ZEROFEE`** — Waived delivery fee on orders $15+",
+        "These work right now. Type one at checkout.\nCORSO3D: 20% off orders over $20\nFRESH15: $15 off orders over $35\nZEROFEE: free delivery on orders over $15",
       attachments,
       suggestHumanHandoff: false,
     };
@@ -233,7 +229,7 @@ export async function generateAiConciergeReply(
     attachments.push({
       type: "dish_card",
       title: dish.name,
-      subtitle: `${dish.restaurantName} • $${(dish.priceCents / 100).toFixed(2)} • ${dish.proteinG}g protein • ${dish.targetTempC}°C`,
+      subtitle: `${dish.restaurantName}, ${money(dish.priceCents)}, ${dish.proteinG} g protein`,
       data: {
         menuItemId: dish.id,
         restaurantSlug: dish.restaurantSlug,
@@ -259,7 +255,7 @@ export async function generateAiConciergeReply(
     text.includes("allergen")
   ) {
     return {
-      content: `Based on our live kitchen telemetry & nutrition specs, here are **${picks.length} precision-crafted 3D dishes** matched for you (each includes full allergen & macro verification, and you can inspect them in 3D or add directly to cart):`,
+      content: `${picks.length === 1 ? "This one fits" : "These fit"} what you asked for. Open a dish to see everything in it, allergens included.`,
       attachments,
       suggestHumanHandoff: false,
     };
@@ -267,11 +263,12 @@ export async function generateAiConciergeReply(
 
   // General friendly capability summary
   return {
-    content: `I'm **CORSO AI Concierge** — I'm synced with your live orders, 3D dish telemetry, and kitchen catalogs. Try asking me:\n• *"Where is my order & what's its temperature?"*\n• *"Recommend a high-protein or vegan 3D dish"*\n• *"Show me active promo codes"*\n• *"Connect me with a human support agent"*`,
+    content:
+      "I can tell you where your order is and how hot it is, suggest a dish, list what is in it, or fetch a person. What would you like?",
     attachments: picks.slice(0, 2).map((d) => ({
       type: "dish_card",
       title: d.name,
-      subtitle: `${d.restaurantName} • $${(d.priceCents / 100).toFixed(2)}`,
+      subtitle: `${d.restaurantName}, ${money(d.priceCents)}`,
       data: {
         menuItemId: d.id,
         restaurantSlug: d.restaurantSlug,

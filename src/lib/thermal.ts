@@ -37,15 +37,21 @@ export const THERMAL_GRADIENT_CSS = `linear-gradient(90deg, ${THERMAL_STOPS.map(
 ).join(", ")})`;
 
 /**
- * Newton cooling with the same constants as the physics prior in the ML engine
- * (`newtonPriorDriftC`): insulated box 0.135 /h, ordinary bag 0.345 /h, both x1.45.
+ * How fast food gives up its heat, as a share per hour of the gap to the air around it.
+ *
+ * The bag sits between two published measurements: takeaway soup in a sealed tub (about 0.33,
+ * ten degrees in half an hour; Wang 2015) and chicken nuggets in an insulated delivery bag
+ * (about 1.0; Latter and Heacock, BCIT 2019). The box is assumed to be two and a half times
+ * better than the bag. Neither has been measured for these dishes.
  */
+export const HEAT_LOSS_PER_HOUR = { bag: 0.5, box: 0.2 } as const;
+
 export function temperatureAfter(
   startC: number,
   ambientC: number,
   minutes: number,
   insulated: boolean
 ): number {
-  const k = (insulated ? 0.135 : 0.345) * 1.45;
+  const k = insulated ? HEAT_LOSS_PER_HOUR.box : HEAT_LOSS_PER_HOUR.bag;
   return ambientC + (startC - ambientC) * Math.exp((-k * minutes) / 60);
 }

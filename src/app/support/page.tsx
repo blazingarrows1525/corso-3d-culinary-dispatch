@@ -2,19 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import {
-  ArrowRight,
-  Bot,
-  Headphones,
-  Radio,
-  ShieldCheck,
-  Thermometer,
-} from "lucide-react";
 import { DualConciergeCore } from "@/components/chat/DualConciergeCore";
+import { Temp } from "@/components/marketplace/DishCard";
 import { useCorso } from "@/components/providers/CorsoProvider";
+import { STATUS_LABEL } from "@/lib/order-status";
+import { dishPhoto } from "@/lib/photos";
 import type { OrderRecord } from "@/lib/types";
 
-export default function SupportHubPage() {
+export default function HelpPage() {
   const { user } = useCorso();
   const [orders, setOrders] = useState<OrderRecord[]>([]);
 
@@ -27,101 +22,44 @@ export default function SupportHubPage() {
   }, [user]);
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <span className="font-mono-tech text-xs text-ok">
-            Unified Dual-Channel Support Architecture
-          </span>
-          <h1 className="mt-1 font-display text-3xl font-semibold text-ink">
-            AI Concierge & Live Human Specialist Desk
-          </h1>
-          <p className="mt-1 text-sm text-ink-2">
-            Switch seamlessly between instant AI order/menu intelligence and live
-            human dispatch support with real-time SSE updates.
+    <div className="wrap grid gap-12 pb-24 pt-10 lg:grid-cols-[1fr_1.5fr] lg:gap-20 lg:pt-16">
+      <div className="space-y-10">
+        <div className="space-y-5">
+          <h1 className="title-xl">Help</h1>
+          <p className="lead">
+            Ask the assistant and get an answer at once, or write to a person. Either way your order comes along, so you
+            won&rsquo;t have to explain it twice.
           </p>
         </div>
-
-        <Link
-          href="/agent-console"
-          className="inline-flex items-center gap-2 rounded-xl border border-ok/40 bg-ok/10 px-4 py-2.5 text-xs font-semibold text-ok hover:bg-ok/10 min-h-[42px]"
-        >
-          <Headphones className="h-4 w-4" />
-          <span>Open Human Agent Workbench</span>
-          <ArrowRight className="h-4 w-4" />
+        {user && orders.length > 0 && (
+          <section aria-labelledby="help-orders">
+            <h2 id="help-orders" className="title-md mb-4">
+              Is it about one of these?
+            </h2>
+            <ul className="border-t border-line">
+              {orders.slice(0, 3).map((o) => (
+                <li key={o.id} className="border-b border-line">
+                  <Link href={`/orders/${o.id}`} className="grid grid-cols-[72px_1fr] items-center gap-4 py-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={dishPhoto(o.items[0]?.menuItemId ?? "").src} alt="" width={72} height={72} className="h-18 w-18 rounded-lg object-cover" />
+                    <span>
+                      <strong className="block">{o.items[0]?.name}</strong>
+                      <span className="mt-1 flex flex-wrap items-center gap-x-3 text-ink-2">
+                        {STATUS_LABEL[o.status]} <Temp c={o.currentTempC} />
+                      </span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        <Link href="/agent-console" className="link inline-flex min-h-11 items-center font-semibold">
+          I work on the support desk
         </Link>
       </div>
-
-      <div className="grid gap-6 lg:grid-cols-12">
-        {/* Main Dual Chat */}
-        <div className="lg:col-span-8 min-w-0 h-[640px] rounded-3xl border border-line overflow-hidden shadow-2xl">
-          <DualConciergeCore initialChannel="ai" />
-        </div>
-
-        {/* Side Telemetry & Architecture Guide */}
-        <div className="lg:col-span-4 min-w-0 space-y-4">
-          <div className="rounded-2xl border border-line bg-card p-5 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-heat">
-              <Bot className="h-4 w-4" />
-              <span>Channel 1: AI Concierge Capabilities</span>
-            </div>
-            <ul className="space-y-1.5 text-xs text-ink-2">
-              <li>• Live thermal & tilt inspection for your active orders</li>
-              <li>• Nutrition, allergen & 3D dish recommendation cards</li>
-              <li>• Instant promo validation (CORSO3D, ZEROFEE)</li>
-              <li>• One-tap context-preserving escalation to Human Queue</li>
-            </ul>
-          </div>
-
-          <div className="rounded-2xl border border-line bg-card p-5 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-ok">
-              <Headphones className="h-4 w-4" />
-              <span>Channel 2: Human Support Interface</span>
-            </div>
-            <ul className="space-y-1.5 text-xs text-ink-2">
-              <li>• Real-time SSE chat synced with `/agent-console`</li>
-              <li>• Attach live 3D thermal snapshots straight into chat</li>
-              <li>• Specialist agents view custody hashes & issue resolutions</li>
-            </ul>
-          </div>
-
-          {user && orders.length > 0 && (
-            <div className="rounded-2xl border border-line bg-card p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="font-mono-tech text-xs text-ok">
-                  Linked Account Orders
-                </span>
-                <ShieldCheck className="h-4 w-4 text-ok" />
-              </div>
-              <div className="space-y-2">
-                {orders.slice(0, 3).map((o) => (
-                  <Link
-                    key={o.id}
-                    href={`/orders/${o.id}`}
-                    className="block rounded-xl border border-line bg-ink/[0.04] p-3 hover:border-line-strong transition"
-                  >
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-mono-tech font-bold text-ink">
-                        {o.id}
-                      </span>
-                      <span className="inline-flex items-center gap-1 font-mono-tech text-xs text-ok">
-                        <Radio className="h-3 w-3" />
-                        {o.status}
-                      </span>
-                    </div>
-                    <div className="mt-1 flex items-center justify-between text-xs text-ink-2">
-                      <span>{o.restaurantName}</span>
-                      <span className="inline-flex items-center gap-1 text-heat">
-                        <Thermometer className="h-3 w-3" />
-                        {o.currentTempC}°C
-                      </span>
-                    </div>
-                  </Link>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+      <div className="h-[min(760px,82svh)] min-h-[560px] min-w-0 overflow-hidden rounded-2xl border border-line">
+        <DualConciergeCore initialChannel="ai" />
       </div>
     </div>
   );

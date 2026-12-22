@@ -38,11 +38,16 @@ async function ensureVisitorSandbox(sandboxId: string) {
     const otp = generateOtp6();
     const sealCode = generateSealCode();
     const genesis = "GENESIS_00000000000000000000000000000000";
+    const step = {
+      title: "On the way",
+      detail: "Picked up from the kitchen with the seal unbroken. Riding to you.",
+      actorName: "Demo rider",
+    };
     const evHash = computeEvidenceHash({
       orderId,
       seq: 1,
       stage: "IN_TRANSIT",
-      title: "Sandbox 3D Urban Transit Initialized",
+      ...step,
       actorRole: "courier",
       tempC: 69.2,
       tiltDeg: 1.1,
@@ -61,10 +66,10 @@ async function ensureVisitorSandbox(sandboxId: string) {
           userParams.push(
             custId,
             `demo-${sandboxId}@sandbox.corso.local`,
-            "Sandbox Visitor (Customer)",
+            "Demo customer",
             "+1 (212) 555-0100",
             custHash,
-            "420 Mercer Terrace, Demo Suite, SoHo",
+            "420 Mercer Terrace, SoHo",
             sandboxId,
             nowIso
           );
@@ -74,7 +79,7 @@ async function ensureVisitorSandbox(sandboxId: string) {
           userParams.push(
             courId,
             `courier-${sandboxId}@sandbox.corso.local`,
-            "Sandbox Dispatcher (Courier)",
+            "Demo rider",
             "+1 (212) 555-0102",
             courHash,
             "Sandbox Mobile Hub, Manhattan",
@@ -103,7 +108,7 @@ async function ensureVisitorSandbox(sandboxId: string) {
             seal_code, seal_intact, target_temp_c, current_temp_c,
             progress_pct, estimated_minutes_left, idempotency_key, pod_summary, rating, review_comment,
             created_at, updated_at, delivered_at
-          ) VALUES (?, ?, 'rest-kurogane', ?, 'IN_TRANSIT', 2250, 299, 199, 200, 400, 0, 3348, NULL, 'card_tok', '4242', 'sandbox_auth', '420 Mercer Terrace, Demo Suite, SoHo', 'Sandbox test drop-zone', 'lobby', 40.7252, -73.9978, ?, 0, 0, NULL, 1, ?, ?, 1, 70.5, 69.2, 68, 7, ?, NULL, NULL, NULL, ?, ?, NULL)
+          ) VALUES (?, ?, 'rest-kurogane', ?, 'IN_TRANSIT', 2250, 299, 199, 200, 400, 0, 3348, NULL, 'card_tok', '4242', 'sandbox_auth', '420 Mercer Terrace, SoHo', 'Leave it with the front desk', 'lobby', 40.7252, -73.9978, ?, 0, 0, NULL, 1, ?, ?, 1, 70.5, 69.2, 68, 7, ?, NULL, NULL, NULL, ?, ?, NULL)
           ON CONFLICT (id) DO NOTHING`,
           orderId,
           custId,
@@ -119,7 +124,7 @@ async function ensureVisitorSandbox(sandboxId: string) {
         await tx.run(
           `INSERT INTO order_items (
             id, order_id, menu_item_id, name, model_3d_type, quantity, unit_price_cents, modifiers_json, special_notes
-          ) VALUES (?, ?, 'item-ramen-black', 'Kurogane Black Garlic Tonkotsu', 'ramen', 1, 2250, '[]', 'Sandbox thermal telemetry trial')
+          ) VALUES (?, ?, 'item-ramen-black', 'Kurogane Black Garlic Tonkotsu', 'ramen', 1, 2250, '[]', NULL)
           ON CONFLICT (id) DO NOTHING`,
           `oi-sbx-${sandboxId}`,
           orderId
@@ -128,10 +133,13 @@ async function ensureVisitorSandbox(sandboxId: string) {
           `INSERT INTO order_evidence_events (
             id, order_id, seq, stage, title, detail, actor_role, actor_name,
             temp_c, tilt_deg, seal_status, evidence_type, metadata_json, prev_hash, event_hash, created_at
-          ) VALUES (?, ?, 1, 'IN_TRANSIT', 'Sandbox 3D Urban Transit Initialized', 'Isolated visitor demo pod active.', 'courier', 'Sandbox Dispatcher', 69.2, 1.1, 'LOCKED_INTACT', 'route_3d', ?, ?, ?, ?)
+          ) VALUES (?, ?, 1, 'IN_TRANSIT', ?, ?, 'courier', ?, 69.2, 1.1, 'LOCKED_INTACT', 'route_3d', ?, ?, ?, ?)
           ON CONFLICT (id) DO NOTHING`,
           `ev-sbx-${sandboxId}-1`,
           orderId,
+          step.title,
+          step.detail,
+          step.actorName,
           JSON.stringify({ sealCode, sandbox: true }),
           genesis,
           evHash,

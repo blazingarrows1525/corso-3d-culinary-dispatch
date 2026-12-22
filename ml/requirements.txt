@@ -1,2 +1,5 @@
 numpy==1.26.2
 scikit-learn==1.3.2
+# Only needed to retrain the ride model, which also needs the dataset:
+# lightgbm==4.7.0
+# pandas

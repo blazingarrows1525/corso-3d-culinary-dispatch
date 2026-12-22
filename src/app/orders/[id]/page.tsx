@@ -13,6 +13,7 @@ import { useCorso } from "@/components/providers/CorsoProvider";
 import { PIPELINE, STATUS_LABEL, isActive, progressAtRide, rideShare } from "@/lib/order-status";
 import { dishPhoto, money } from "@/lib/photos";
 import { thermalCss } from "@/lib/thermal";
+import type { MlInferenceResult } from "@/lib/ml/engine";
 import type { OrderRecord, OrderStatus } from "@/lib/types";
 
 type Stage = "map" | "food";
@@ -47,13 +48,7 @@ export default function OrderTrackerPage() {
   const [reviewText, setReviewText] = useState("");
   const [actionBanner, setActionBanner] = useState<string | null>(null);
   const [scrubIdx, setScrubIdx] = useState<number | null>(null);
-  const [mlSummary, setMlSummary] = useState<{
-    predictedArrivalTempC: number;
-    predictedThermalDriftC: number;
-    delayRiskProbability: number;
-    anomalyScore: number;
-    overallGateDecision: "PASS" | "WARN" | "BLOCK";
-  } | null>(null);
+  const [forecast, setForecast] = useState<MlInferenceResult | null>(null);
 
   const currentKey = user && orderId ? `${user.id}:${orderId}` : null;
   const loading = Boolean(currentKey) && loadedOrderKey !== currentKey;
@@ -71,6 +66,7 @@ export default function OrderTrackerPage() {
           setOrder(null);
         } else {
           setOrder(data.order);
+          setForecast(data.forecast);
           setError(null);
         }
       })
@@ -81,42 +77,6 @@ export default function OrderTrackerPage() {
       active = false;
     };
   }, [orderId, user]);
-
-  // Live ML Gate Inference Badge synced to latest order telemetry
-  useEffect(() => {
-    if (!order) return;
-    let active = true;
-    const latest = order.telemetryPoints[order.telemetryPoints.length - 1];
-    const distName =
-      (["Flatiron", "SoHo", "Tribeca", "Chelsea", "Greenwich"].find((d) =>
-        order.restaurantDistrict.includes(d)
-      ) as "Flatiron" | "SoHo" | "Tribeca" | "Chelsea" | "Greenwich") || "SoHo";
-    fetch("/api/ml/gates", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        targetTempC: order.targetTempC,
-        distanceKm: 2.6,
-        courierSpeedKmh: latest?.speedKmh || 24,
-        ambientTempC: 18,
-        thermalVaultUpgrade: order.thermalVaultFeeCents >= 199,
-        prepWaitMin: 6,
-        maxTiltDeg: latest?.tiltDeg || 1.1,
-        gForcePeak: latest?.gForce || 1.04,
-        district: distName,
-      }),
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json) => {
-        if (active && json?.inference) {
-          setMlSummary(json.inference);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [order]);
 
   // Real-time SSE telemetry subscription
   useEffect(() => {
@@ -153,6 +113,7 @@ export default function OrderTrackerPage() {
         setAutoPlay(false);
       } else {
         setOrder(data.order);
+          setForecast(data.forecast);
         if (data.order.status === "DELIVERED") {
           setAutoPlay(false);
         }
@@ -195,6 +156,7 @@ export default function OrderTrackerPage() {
       setActionBanner(data.error || "This order can no longer be cancelled");
     } else {
       setOrder(data.order);
+          setForecast(data.forecast);
       setActionBanner("Order cancelled. The refund is on its way.");
     }
   };
@@ -210,6 +172,7 @@ export default function OrderTrackerPage() {
     const data = await res.json();
     if (res.ok) {
       setOrder(data.order);
+          setForecast(data.forecast);
       setActionBanner("Thank you. Your review is saved.");
     }
   };
@@ -440,13 +403,18 @@ export default function OrderTrackerPage() {
               Temperature in the box
             </h2>
             <TemperatureLog points={points} targetC={order.targetTempC} index={scrubIdx} onIndex={setScrubIdx} />
-            {mlSummary && (
+            {active && forecast && (
               <p data-testid="order-ml-summary" className="mt-6 border-t border-line pt-5 text-ink-2">
-                Our forecast: <strong className="text-ink">{mlSummary.predictedArrivalTempC} °C</strong> at the door, with a{" "}
-                <strong className="text-ink">{(mlSummary.delayRiskProbability * 100).toFixed(0)}%</strong> chance of running
+                Rides like this one take{" "}
+                <strong className="text-ink">
+                  {Math.round(forecast.rideMinutes.low)} to {Math.round(forecast.rideMinutes.high)} minutes
+                </strong>{" "}
+                nine times in ten, so expect about{" "}
+                <strong className="text-ink">{Math.round(forecast.predictedArrivalTempC)} °C</strong> at the door and a{" "}
+                <strong className="text-ink">{Math.round(forecast.delayRiskProbability * 100)}%</strong> chance of running
                 late.{" "}
                 <Link href="/ml-gates" className="link font-semibold text-ink">
-                  How the forecast works
+                  How we know
                 </Link>
               </p>
             )}
