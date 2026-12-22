@@ -87,17 +87,19 @@
 @media (min-width: 1024px) { .rail { grid-auto-columns: min(26vw, 400px); padding-left: max(var(--gutter), calc((100vw - 1440px) / 2 + var(--gutter))); } }
 
 /* ---- Journey --------------------------------------------------------------- */
-.journey { position: relative; background: var(--night); color: #fff; }
-.journey-stage { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; }
-.journey-steps { position: relative; z-index: 2; margin-top: -100vh; margin-top: -100svh; pointer-events: none; }
+.journey { display: grid; position: relative; background: var(--night); color: #fff; }
+.journey > * { grid-area: 1 / 1; min-width: 0; }
+.journey-stage { position: sticky; top: 0; align-self: start; height: 100vh; height: 100svh; overflow: hidden; }
+.journey-steps { position: relative; z-index: 2; pointer-events: none; }
 .journey-steps > li { min-height: 115vh; display: flex; align-items: flex-end; padding: 0 var(--gutter) 16vh; }
 .journey-steps > li:last-child { min-height: 125vh; }
 .journey-card { width: min(27rem, 100%); padding: 1.5rem 1.6rem 1.6rem; background: var(--paper); color: var(--ink); border-radius: 6px; display: grid; gap: .6rem; box-shadow: 0 24px 60px -24px rgb(0 0 0 / .6); }
 .journey-card p { color: var(--ink-2); line-height: 1.5; }
-.journey-hud { position: absolute; left: var(--gutter); right: var(--gutter); top: 5.5rem; display: flex; align-items: flex-start; gap: .9rem; text-shadow: 0 2px 18px rgb(0 0 0 / .75); pointer-events: none; }
+.journey-hud { position: sticky; top: 4rem; z-index: 3; align-self: start; padding: 1rem var(--gutter); display: flex; align-items: flex-start; gap: .9rem; text-shadow: 0 2px 18px rgb(0 0 0 / .75); pointer-events: none; }
 .journey-swatch { width: 10px; align-self: stretch; box-shadow: 0 0 0 1px rgb(255 255 255 / .35); }
 .journey-temp { font-size: clamp(3.25rem, 9vw, 8.5rem); }
 .journey-where { font-size: clamp(1rem, 1.4vw, 1.375rem); line-height: 1.35; font-weight: 600; font-variant-numeric: tabular-nums; padding-top: .3em; }
+@media (max-width: 1023px) { .journey-hud { background: rgb(13 18 20 / .88); } }
 @media (min-width: 1024px) { .journey-steps > li { justify-content: flex-end; } }
 
 /* ---- Box test --------------------------------------------------------------- */
@@ -121,3 +123,15 @@
 .help-band { position: relative; isolation: isolate; overflow: hidden; background: var(--night); }
 .help-band > img { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; object-fit: cover; }
 .help-band::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(0deg, rgb(13 18 20 / .92), rgb(13 18 20 / .45) 55%, rgb(13 18 20 / .15)); }
+
+/* ---- Dialogs ----------------------------------------------------------------- */
+.sheet { position: fixed; inset: 0; margin: auto; width: 100%; max-width: 1240px; max-height: 100dvh; padding: 0; background: transparent; color: var(--ink); overflow: visible; animation: sheet-in .32s cubic-bezier(.2, .8, .2, 1); }
+.sheet::backdrop { background: rgb(13 18 20 / .72); animation: city-in .25s ease-out; }
+.sheet-side { margin: 0 0 0 auto; height: 100dvh; max-width: 480px; animation-name: sheet-side-in; }
+@keyframes sheet-in { from { opacity: 0; transform: translateY(24px); } }
+@keyframes sheet-side-in { from { transform: translateX(100%); } }
+@media (max-width: 1023px) { .sheet:not(.sheet-side) { height: 100dvh; } }
+
+/* ---- Order tracker ------------------------------------------------------------ */
+.tracker-hud { position: absolute; left: var(--gutter); top: 1.25rem; z-index: 5; display: flex; gap: .9rem; text-shadow: 0 2px 18px rgb(0 0 0 / .8); pointer-events: none; }
+@media (max-width: 767px) { .tracker-hud { top: 7.75rem; } }

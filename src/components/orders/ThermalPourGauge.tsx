@@ -36,7 +36,7 @@ export function ThermalPourGauge({
   return (
     <section
       aria-label="Thermal vault"
-      className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#0d1017] p-5"
+      className="relative overflow-hidden rounded-2xl border border-line bg-paper-2 p-5"
       data-testid="thermal-pour-gauge"
       data-progress={pct}
     >
@@ -50,10 +50,10 @@ export function ThermalPourGauge({
           className="relative h-40 w-24 shrink-0"
         >
           {/* Glass vessel */}
-          <div className="absolute inset-0 rounded-[18px] border border-white/25 bg-gradient-to-b from-white/[0.06] to-white/[0.02] shadow-[inset_0_1px_0_rgba(255,255,255,0.15)]" />
+          <div className="absolute inset-0 rounded-[18px] border border-line-strong bg-ink/[0.04] shadow-[inset_0_1px_0_rgba(255,255,255,0.15)]" />
           <div
             className={`absolute -top-1.5 left-1/2 h-3 w-[104%] -translate-x-1/2 rounded-md transition-colors duration-500 ${
-              sealed ? "bg-[#22d3a6]" : "bg-[#b08850]"
+              sealed ? "bg-ok" : "bg-card"
             }`}
           />
           {/* Liquid */}
@@ -81,37 +81,37 @@ export function ThermalPourGauge({
               >
                 <path d={WAVE_PATH} fill={shallow} />
               </svg>
-              <div className="absolute inset-x-0 top-0 h-px bg-white/50" />
+              <div className="absolute inset-x-0 top-0 h-px bg-ink/[0.04]" />
             </div>
           </div>
-          <div className="absolute inset-y-3 left-2 w-1.5 rounded-full bg-white/10" />
+          <div className="absolute inset-y-3 left-2 w-1.5 rounded-full bg-ink/[0.04]" />
         </div>
 
         <div className="min-w-0 flex-1 space-y-2">
-          <div className="font-mono-tech text-[10px] uppercase tracking-[0.2em] text-[#b0aca0]">
+          <div className="font-mono-tech text-xs text-ink-3">
             Thermal Vault · live
           </div>
           <div className="flex items-baseline gap-3">
-            <span className="font-mono-tech text-3xl font-bold text-[#f5f1e8]">{pct}%</span>
-            <span className="text-sm text-[#b7b3a8]">
+            <span className="font-mono-tech text-3xl font-bold text-ink">{pct}%</span>
+            <span className="text-sm text-ink-2">
               {delivered ? "delivered" : `route complete · ${etaMinutes} min to go`}
             </span>
           </div>
-          <div className="flex flex-wrap gap-2 text-[11px]">
+          <div className="flex flex-wrap gap-2 text-xs">
             <span
-              className={`rounded-full border px-2.5 py-1 font-mono-tech ${
+              className={`rounded-lg border px-2.5 py-1 font-mono-tech ${
                 withinBand
-                  ? "border-[#22d3a6]/45 text-[#5eead4]"
-                  : "border-[#f5b942]/50 text-[#f5b942]"
+                  ? "border-ok/40 text-ok"
+                  : "border-warn/40 text-warn"
               }`}
             >
               {currentTempC}°C now · target {targetTempC}°C
             </span>
-            <span className="rounded-full border border-white/15 px-2.5 py-1 font-mono-tech text-[#d2cec2]">
+            <span className="rounded-lg border border-line px-2.5 py-1 font-mono-tech text-ink-2">
               {sealed ? "Seal engaged" : "Seal armed"}
             </span>
           </div>
-          <p className="text-xs text-[#b7b3a8]">
+          <p className="text-xs text-ink-2">
             The liquid level is this order&apos;s real route progress. The reading is the latest chamber
             telemetry, hash-chained into the evidence ledger.
           </p>

@@ -3,26 +3,30 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import {
-  ArrowRight,
-  CheckCircle2,
-  CreditCard,
-  Loader2,
-  Lock,
-  MapPin,
-  ShieldCheck,
-  Tag,
-  Wallet,
-} from "lucide-react";
+import { dishPhoto, money } from "@/lib/photos";
 import { useCorso } from "@/components/providers/CorsoProvider";
 import type { DropZoneType } from "@/lib/types";
 
-const DISTRICT_ZONES = [
-  { label: "SoHo — 420 Mercer Terrace, Apt 8B", lat: 40.7252, lng: -73.9978 },
-  { label: "Flatiron — 240 Park Ave South, Fl 6", lat: 40.7381, lng: -73.9882 },
-  { label: "Tribeca — 88 Franklin St, Loft 3A", lat: 40.7186, lng: -74.0061 },
-  { label: "Chelsea — 315 W 18th St, Apt 11C", lat: 40.7429, lng: -74.0014 },
+const PLACES = [
+  { area: "SoHo", address: "420 Mercer Terrace, Apt 8B", lat: 40.7252, lng: -73.9978 },
+  { area: "Flatiron", address: "240 Park Ave South, Fl 6", lat: 40.7381, lng: -73.9882 },
+  { area: "Tribeca", address: "88 Franklin St, Loft 3A", lat: 40.7186, lng: -74.0061 },
+  { area: "Chelsea", address: "315 W 18th St, Apt 11C", lat: 40.7429, lng: -74.0014 },
 ];
+const DROPS: Array<[DropZoneType, string]> = [
+  ["hand_off", "Hand it to me"],
+  ["porch", "On the porch"],
+  ["lobby", "In the lobby"],
+  ["smart_locker", "In a locker"],
+];
+const PAYMENTS = [
+  ["card_tok", "Card"],
+  ["wallet_pay", "Wallet"],
+  ["cod", "Cash"],
+] as const;
+const FIELD = "min-h-12 w-full rounded-lg border border-line-strong bg-card px-3.5 placeholder:text-ink-3";
+const CHOICE =
+  "min-h-12 cursor-pointer rounded-lg border border-line-strong px-4 font-semibold hover:border-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-white";
 
 export default function CheckoutPage() {
   const router = useRouter();
@@ -41,7 +45,7 @@ export default function CheckoutPage() {
   const lat = customLat ?? user?.defaultLat ?? 40.7252;
   const lng = customLng ?? user?.defaultLng ?? -73.9978;
   const [instructions, setInstructions] = useState(
-    "Leave inside covered entryway; keep thermal seal upright."
+    "Please keep it upright."
   );
   const [dropZone, setDropZone] = useState<DropZoneType>("porch");
   const [thermalUpgrade, setThermalUpgrade] = useState(true);
@@ -99,14 +103,14 @@ export default function CheckoutPage() {
     const data = await res.json();
     if (!res.ok || !data.valid) {
       setAppliedPromo(null);
-      setPromoMsg(data.error || "Invalid promo code");
+      setPromoMsg(data.error || "That code is not valid");
     } else {
       setAppliedPromo({
         code: data.code,
         discountCents: data.discountCents,
         description: data.description,
       });
-      setPromoMsg(`Applied ${data.code}: -$${(data.discountCents / 100).toFixed(2)}`);
+      setPromoMsg(`${data.code} takes ${money(data.discountCents)} off`);
     }
   };
 
@@ -156,7 +160,7 @@ export default function CheckoutPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Unable to place order");
+        setError(data.error || "The order did not go through");
       } else {
         clearCart();
         router.push(`/orders/${data.order.id}`);
@@ -168,413 +172,214 @@ export default function CheckoutPage() {
 
   if (cart.length === 0) {
     return (
-      <div className="mx-auto max-w-2xl px-4 py-16 text-center space-y-4">
-        <h1 className="font-display text-3xl font-semibold text-[#f5f1e8]">
-          Your Thermal Pod is Empty
-        </h1>
-        <p className="text-sm text-[#b7b3a8]">
-          Inspect 3D dishes in our kitchens and add items before checkout.
-        </p>
-        <Link
-          href="/explore"
-          className="inline-flex items-center gap-2 rounded-xl bg-[#ff6b2c] px-5 py-3 text-sm font-semibold text-[#08090c]"
-        >
-          Explore 3D Menus
-          <ArrowRight className="h-4 w-4" />
+      <div className="wrap space-y-6 py-20 lg:py-28">
+        <h1 className="title-lg">Your bag is empty</h1>
+        <p className="lead">Pick something from the menu and it will wait for you here.</p>
+        <Link href="/explore" prefetch={false} className="btn btn-ink">
+          See the menu
         </Link>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
-      <div className="mb-8">
-        <span className="font-mono-tech text-[11px] uppercase tracking-[0.22em] text-[#22d3a6]">
-          Idempotent Encrypted Checkout • Zero Raw Card Storage
-        </span>
-        <h1 className="mt-1 font-display text-3xl font-semibold text-[#f5f1e8]">
-          Dispatch & Payment Verification
-        </h1>
-      </div>
+    <form onSubmit={handlePlaceOrder} className="wrap grid gap-14 pb-24 pt-10 lg:grid-cols-[1.35fr_1fr] lg:gap-20 lg:pt-16">
+      <div className="min-w-0 space-y-14">
+        <h1 className="title-xl">Checkout</h1>
 
-      {!user && (
-        <div className="mb-6 rounded-2xl border border-[#ff6b2c]/40 bg-[#ff6b2c]/10 p-5 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 className="font-semibold text-sm text-[#f5f1e8]">
-              Sign in required to lock your SHA-256 Delivery OTP
+        {!user && (
+          <section className="space-y-4 rounded-2xl bg-card p-6" aria-labelledby="who-title">
+            <h2 id="who-title" className="title-md">
+              First, who is it for?
             </h2>
-            <p className="text-xs text-[#b7b3a8]">
-              Use your registered account or launch an isolated Sandboxed Demo Customer session.
-            </p>
-          </div>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={handleDemoCustomerLogin}
-              className="rounded-xl bg-[#ff6b2c] px-4 py-2.5 text-xs font-semibold text-[#08090c] cursor-pointer"
-            >
-              1-Click Demo Customer
-            </button>
-            <Link
-              href="/auth"
-              className="rounded-xl border border-white/20 px-4 py-2.5 text-xs font-medium text-[#f5f1e8]"
-            >
-              Sign In
-            </Link>
-          </div>
-        </div>
-      )}
-
-      <form onSubmit={handlePlaceOrder} className="grid gap-8 lg:grid-cols-12">
-        <div className="lg:col-span-7 space-y-6">
-          {/* 1. Delivery Location & Drop Zone */}
-          <div className="rounded-2xl border border-white/10 bg-[#11131a] p-5 sm:p-6 space-y-4">
-            <div className="flex items-center gap-2">
-              <MapPin className="h-5 w-5 text-[#ff6b2c]" />
-              <h2 className="font-display text-xl font-semibold text-[#f5f1e8]">
-                1. Drop-Zone & Coordinates
-              </h2>
+            <p className="text-ink-2">An account keeps your delivery code private. The demo one takes a second.</p>
+            <div className="flex flex-wrap gap-3">
+              <button type="button" onClick={handleDemoCustomerLogin} className="btn btn-ink">
+                Use a demo account
+              </button>
+              <Link href="/auth" className="btn btn-line">
+                Sign in
+              </Link>
             </div>
+          </section>
+        )}
 
+        <section className="space-y-6" aria-labelledby="where-title">
+          <h2 id="where-title" className="title-md">
+            Where to
+          </h2>
+          <label className="block">
+            <span className="mb-1.5 block font-semibold">Address</span>
+            <input id="checkout-address" type="text" required value={address} onChange={(e) => setCustomAddress(e.target.value)} className={FIELD} />
+          </label>
+          <div>
+            <p className="mb-2 text-ink-2">Or use a sample address in</p>
             <div className="flex flex-wrap gap-2">
-              {DISTRICT_ZONES.map((z) => (
+              {PLACES.map((z) => (
                 <button
-                  key={z.label}
+                  key={z.area}
                   type="button"
+                  aria-pressed={address === z.address}
                   onClick={() => {
-                    setCustomAddress(z.label.split(" — ")[1]);
+                    setCustomAddress(z.address);
                     setCustomLat(z.lat);
                     setCustomLng(z.lng);
                   }}
-                  className="rounded-lg border border-white/12 bg-white/4 px-2.5 py-1.5 text-[11px] text-[#b7b3a8] hover:border-[#ff6b2c] hover:text-white cursor-pointer"
+                  className={CHOICE}
                 >
-                  {z.label.split(" — ")[0]}
+                  {z.area}
                 </button>
               ))}
             </div>
-
-            <div>
-              <label
-                htmlFor="checkout-address"
-                className="block text-xs text-[#b7b3a8] mb-1"
-              >
-                Street Address & Unit
-              </label>
-              <input
-                id="checkout-address"
-                type="text"
-                required
-                value={address}
-                onChange={(e) => setCustomAddress(e.target.value)}
-                className="w-full rounded-xl border border-white/15 bg-black/40 px-4 py-3 text-sm text-[#f5f1e8] focus:border-[#ff6b2c] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <span className="block text-xs text-[#b7b3a8] mb-2">
-                3D LiDAR Drop-Zone Mode
-              </span>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {[
-                  { id: "porch", label: "Porch Mat" },
-                  { id: "lobby", label: "Lobby Shelf" },
-                  { id: "hand_off", label: "Hand-Off (OTP)" },
-                  { id: "smart_locker", label: "Smart Locker" },
-                ].map((dz) => (
-                  <button
-                    key={dz.id}
-                    type="button"
-                    onClick={() => setDropZone(dz.id as DropZoneType)}
-                    className={`rounded-xl border px-3 py-2.5 text-xs font-medium transition min-h-[42px] cursor-pointer ${
-                      dropZone === dz.id
-                        ? "border-[#22d3a6] bg-[#22d3a6]/15 text-[#22d3a6]"
-                        : "border-white/10 bg-black/30 text-[#b7b3a8]"
-                    }`}
-                  >
-                    {dz.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label
-                htmlFor="checkout-instructions"
-                className="block text-xs text-[#b7b3a8] mb-1"
-              >
-                Courier Instructions
-              </label>
-              <input
-                id="checkout-instructions"
-                type="text"
-                maxLength={250}
-                value={instructions}
-                onChange={(e) => setInstructions(e.target.value)}
-                className="w-full rounded-xl border border-white/15 bg-black/40 px-4 py-2.5 text-sm text-[#f5f1e8] focus:border-[#ff6b2c] focus:outline-none"
-              />
-            </div>
           </div>
-
-          {/* 2. Thermal Vault & Tip */}
-          <div className="rounded-2xl border border-white/10 bg-[#11131a] p-5 sm:p-6 space-y-4">
-            <h2 className="font-display text-xl font-semibold text-[#f5f1e8]">
-              2. Thermal Telemetry & Courier Tip
-            </h2>
-
-            <button
-              type="button"
-              onClick={() => setThermalUpgrade((v) => !v)}
-              className={`w-full rounded-xl border p-4 text-left flex items-center justify-between gap-3 cursor-pointer ${
-                thermalUpgrade
-                  ? "border-[#22d3a6] bg-[#22d3a6]/10"
-                  : "border-white/12 bg-black/30"
-              }`}
-            >
-              <div>
-                <div className="text-sm font-semibold text-[#f5f1e8]">
-                  Active Phase-Change Thermal Vault + NFC Seal
-                </div>
-                <div className="text-xs text-[#b7b3a8]">
-                  Continuous gyro + temperature logging & SHA-256 chain verification
-                </div>
-              </div>
-              <span className="font-mono-tech text-xs font-semibold text-[#22d3a6]">
-                {thermalUpgrade ? "$1.99 Active" : "$1.50 Standard"}
-              </span>
-            </button>
-
-            <div>
-              <span className="block text-xs text-[#b7b3a8] mb-2">Courier Tip</span>
-              <div className="grid grid-cols-4 gap-2">
-                {[0, 300, 500, 800].map((amt) => (
-                  <button
-                    key={amt}
-                    type="button"
-                    onClick={() => setTipCents(amt)}
-                    className={`rounded-xl border py-2.5 font-mono-tech text-xs font-semibold cursor-pointer ${
-                      tipCents === amt
-                        ? "border-[#ff6b2c] bg-[#ff6b2c]/18 text-[#ff6b2c]"
-                        : "border-white/10 bg-black/30 text-[#b7b3a8]"
-                    }`}
-                  >
-                    {amt === 0 ? "No Tip" : `$${(amt / 100).toFixed(0)}`}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* 3. Payment Method */}
-          <div className="rounded-2xl border border-white/10 bg-[#11131a] p-5 sm:p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Lock className="h-5 w-5 text-[#22d3a6]" />
-                <h2 className="font-display text-xl font-semibold text-[#f5f1e8]">
-                  3. Tokenized Payment
-                </h2>
-              </div>
-              <span className="font-mono-tech text-[10px] text-[#22d3a6]">
-                PCI-Safe Token Only
-              </span>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              {[
-                { id: "card_tok", label: "Card", icon: CreditCard },
-                { id: "wallet_pay", label: "CORSO Wallet", icon: Wallet },
-                { id: "cod", label: "Cash / Terminal", icon: ShieldCheck },
-              ].map((pm) => {
-                const Icon = pm.icon;
-                return (
-                  <button
-                    key={pm.id}
-                    type="button"
-                    onClick={() =>
-                      setPaymentMethod(pm.id as "card_tok" | "wallet_pay" | "cod")
-                    }
-                    className={`flex items-center justify-center gap-1.5 rounded-xl border py-3 text-xs font-semibold cursor-pointer ${
-                      paymentMethod === pm.id
-                        ? "border-[#ff6b2c] bg-[#ff6b2c]/18 text-[#f5f1e8]"
-                        : "border-white/10 bg-black/30 text-[#b7b3a8]"
-                    }`}
-                  >
-                    <Icon className="h-4 w-4 text-[#ff6b2c]" />
-                    <span>{pm.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {paymentMethod === "card_tok" && (
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div className="sm:col-span-2">
-                  <label
-                    htmlFor="card-num"
-                    className="block text-xs text-[#b7b3a8] mb-1"
-                  >
-                    Card Number (Luhn Validated, only last 4 tokenized)
-                  </label>
-                  <input
-                    id="card-num"
-                    type="text"
-                    value={cardNumber}
-                    onChange={(e) => setCardNumber(e.target.value)}
-                    className="w-full rounded-xl border border-white/15 bg-black/40 px-4 py-2.5 font-mono-tech text-sm text-[#f5f1e8] focus:border-[#ff6b2c] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="card-exp"
-                    className="block text-xs text-[#b7b3a8] mb-1"
-                  >
-                    Expiry
-                  </label>
-                  <input
-                    id="card-exp"
-                    type="text"
-                    value={cardExpiry}
-                    onChange={(e) => setCardExpiry(e.target.value)}
-                    className="w-full rounded-xl border border-white/15 bg-black/40 px-4 py-2.5 font-mono-tech text-sm text-[#f5f1e8] focus:border-[#ff6b2c] focus:outline-none"
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Right Summary */}
-        <div className="lg:col-span-5 space-y-5">
-          <div className="rounded-2xl border border-white/12 bg-[#11131a] p-6 space-y-5 sticky top-24">
-            <h2 className="font-display text-xl font-semibold text-[#f5f1e8]">
-              Order Summary ({cart[0].menuItem.restaurantName})
-            </h2>
-
-            <div className="space-y-3 max-h-60 overflow-y-auto pr-1">
-              {cart.map((c) => {
-                const modSum = c.modifiers.reduce((s, m) => s + m.priceCents, 0);
-                return (
-                  <div
-                    key={c.cartKey}
-                    className="flex items-start justify-between gap-2 text-xs"
-                  >
-                    <div>
-                      <span className="font-mono-tech text-[#ff6b2c] mr-1.5">
-                        {c.quantity}×
-                      </span>
-                      <span className="text-[#f5f1e8] font-medium">
-                        {c.menuItem.name}
-                      </span>
-                      {c.modifiers.length > 0 && (
-                        <div className="text-[11px] text-[#b0aca0]">
-                          + {c.modifiers.map((m) => m.name).join(", ")}
-                        </div>
-                      )}
-                    </div>
-                    <span className="font-mono-tech text-[#f5f1e8]">
-                      ${(((c.menuItem.priceCents + modSum) * c.quantity) / 100).toFixed(2)}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Promo Code */}
-            <div className="pt-3 border-t border-white/10 space-y-2">
-              <div className="flex gap-2">
-                <div className="relative flex-1">
-                  <Tag className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#b0aca0]" />
-                  <input
-                    type="text"
-                    value={promoInput}
-                    onChange={(e) => setPromoInput(e.target.value)}
-                    placeholder="Promo (CORSO3D, FRESH15, ZEROFEE)"
-                    className="w-full rounded-xl border border-white/15 bg-black/40 pl-9 pr-3 py-2 text-xs text-[#f5f1e8] placeholder:text-[#b0aca0] focus:border-[#22d3a6] focus:outline-none"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={handleApplyPromo}
-                  className="rounded-xl border border-[#22d3a6]/40 bg-[#22d3a6]/12 px-3.5 py-2 text-xs font-semibold text-[#22d3a6] cursor-pointer"
-                >
-                  Apply
+          <div role="group" aria-labelledby="drop-label">
+            <p id="drop-label" className="mb-2 font-semibold">
+              At the door
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {DROPS.map(([id, label]) => (
+                <button key={id} type="button" aria-pressed={dropZone === id} onClick={() => setDropZone(id)} className={CHOICE}>
+                  {label}
                 </button>
-              </div>
-              {promoMsg && (
-                <div
-                  className={`text-xs flex items-center gap-1.5 ${
-                    appliedPromo ? "text-[#22d3a6]" : "text-[#ef4444]"
-                  }`}
-                >
-                  {appliedPromo && <CheckCircle2 className="h-3.5 w-3.5" />}
-                  <span>{promoMsg}</span>
-                </div>
-              )}
+              ))}
             </div>
-
-            <div className="space-y-2 pt-3 border-t border-white/10 text-xs">
-              <div className="flex justify-between text-[#b7b3a8]">
-                <span>Subtotal</span>
-                <span className="font-mono-tech">
-                  ${(cartSubtotalCents / 100).toFixed(2)}
-                </span>
-              </div>
-              <div className="flex justify-between text-[#b7b3a8]">
-                <span>Courier Dispatch</span>
-                <span className="font-mono-tech">
-                  ${(deliveryFeeCents / 100).toFixed(2)}
-                </span>
-              </div>
-              <div className="flex justify-between text-[#b7b3a8]">
-                <span>Thermal Vault & Seal</span>
-                <span className="font-mono-tech">
-                  ${(thermalFeeCents / 100).toFixed(2)}
-                </span>
-              </div>
-              <div className="flex justify-between text-[#b7b3a8]">
-                <span>Tax (8.875%)</span>
-                <span className="font-mono-tech">${(taxCents / 100).toFixed(2)}</span>
-              </div>
-              <div className="flex justify-between text-[#b7b3a8]">
-                <span>Courier Tip</span>
-                <span className="font-mono-tech">${(tipCents / 100).toFixed(2)}</span>
-              </div>
-              {discountCents > 0 && (
-                <div className="flex justify-between text-[#22d3a6]">
-                  <span>Promo ({appliedPromo?.code})</span>
-                  <span className="font-mono-tech">
-                    -${(discountCents / 100).toFixed(2)}
-                  </span>
-                </div>
-              )}
-              <div className="flex justify-between pt-2 border-t border-white/10 text-base font-bold text-[#f5f1e8]">
-                <span>Total</span>
-                <span className="font-mono-tech text-[#ff6b2c]">
-                  ${(totalCents / 100).toFixed(2)}
-                </span>
-              </div>
-            </div>
-
-            {error && (
-              <div className="rounded-xl border border-[#ef4444]/40 bg-[#ef4444]/10 p-3 text-xs text-[#ef4444]">
-                {error}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={!user || submitting}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#ff6b2c] px-5 py-4 text-sm font-semibold text-[#08090c] hover:bg-[#ff7f47] disabled:opacity-50 ember-glow min-h-[50px] cursor-pointer"
-            >
-              {submitting ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <ShieldCheck className="h-4 w-4" />
-              )}
-              <span>Place Encrypted Order & Launch 3D Tracker</span>
-            </button>
           </div>
+          <label className="block">
+            <span className="mb-1.5 block font-semibold">Note for the rider</span>
+            <input id="checkout-instructions" type="text" maxLength={250} value={instructions} onChange={(e) => setInstructions(e.target.value)} className={FIELD} />
+          </label>
+        </section>
+
+        <section className="space-y-6" aria-labelledby="carry-title">
+          <h2 id="carry-title" className="title-md">
+            How it travels
+          </h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {[
+              { on: true, name: "Insulated box", price: 199, note: "Loses heat about two and a half times slower. Best for soup and pizza." },
+              { on: false, name: "Standard bag", price: 150, note: "Still sealed and still measured, without the insulation." },
+            ].map((o) => (
+              <button
+                key={o.name}
+                type="button"
+                aria-pressed={thermalUpgrade === o.on}
+                onClick={() => setThermalUpgrade(o.on)}
+                className="cursor-pointer rounded-lg border border-line-strong p-5 text-left hover:border-ink aria-pressed:border-ink aria-pressed:bg-card aria-pressed:shadow-[inset_0_0_0_2px_var(--ink)]"
+              >
+                <span className="flex justify-between font-semibold">
+                  <span>{o.name}</span>
+                  <span className="tabular-nums">{money(o.price)}</span>
+                </span>
+                <span className="mt-2 block text-ink-2">{o.note}</span>
+              </button>
+            ))}
+          </div>
+          <div role="group" aria-labelledby="tip-label">
+            <p id="tip-label" className="mb-2 font-semibold">
+              Tip for the rider
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {[0, 300, 500, 800].map((amt) => (
+                <button key={amt} type="button" aria-pressed={tipCents === amt} onClick={() => setTipCents(amt)} className={CHOICE}>
+                  {amt === 0 ? "None" : `$${amt / 100}`}
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="space-y-6" aria-labelledby="pay-title">
+          <h2 id="pay-title" className="title-md">
+            Payment
+          </h2>
+          <p className="text-ink-2">This is a demo. The card below is a test number and nothing is charged.</p>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Pay with">
+            {PAYMENTS.map(([id, label]) => (
+              <button key={id} type="button" aria-pressed={paymentMethod === id} onClick={() => setPaymentMethod(id)} className={CHOICE}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {paymentMethod === "card_tok" && (
+            <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
+              <label className="block">
+                <span className="mb-1.5 block font-semibold">Test card number</span>
+                <input id="card-num" type="text" inputMode="numeric" autoComplete="off" value={cardNumber} onChange={(e) => setCardNumber(e.target.value)} className={`${FIELD} tabular-nums`} />
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block font-semibold">Expiry</span>
+                <input id="card-exp" type="text" autoComplete="off" value={cardExpiry} onChange={(e) => setCardExpiry(e.target.value)} className={`${FIELD} tabular-nums`} />
+              </label>
+            </div>
+          )}
+        </section>
+      </div>
+
+      <aside className="min-w-0">
+        <div className="space-y-6 rounded-2xl bg-card p-6 lg:sticky lg:top-24">
+          <h2 className="title-md">From {cart[0].menuItem.restaurantName}</h2>
+          <ul className="max-h-80 overflow-y-auto border-t border-line">
+            {cart.map((c) => (
+              <li key={c.cartKey} className="grid grid-cols-[56px_1fr_auto] items-center gap-3 border-b border-line py-3">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={dishPhoto(c.menuItem.id).src} alt="" width={56} height={56} className="h-14 w-14 rounded-lg object-cover" />
+                <span className="min-w-0">
+                  <span className="block font-semibold leading-snug">
+                    {c.quantity > 1 && `${c.quantity} × `}
+                    {c.menuItem.name}
+                  </span>
+                  {c.modifiers.length > 0 && <span className="block text-sm text-ink-2">With {c.modifiers.map((m) => m.name).join(", ")}</span>}
+                </span>
+                <span className="tabular-nums">{money((c.menuItem.priceCents + c.modifiers.reduce((n, m) => n + m.priceCents, 0)) * c.quantity)}</span>
+              </li>
+            ))}
+          </ul>
+
+          <div>
+            <div className="flex gap-2">
+              <input type="text" value={promoInput} onChange={(e) => setPromoInput(e.target.value)} aria-label="Promo code" placeholder="Promo code, try CORSO3D" className={FIELD} />
+              <button type="button" onClick={handleApplyPromo} className="btn btn-line">
+                Apply
+              </button>
+            </div>
+            <p role="status" className={`mt-2 min-h-6 text-sm ${appliedPromo ? "text-ok" : "text-bad"}`}>
+              {promoMsg}
+            </p>
+          </div>
+
+          <dl className="space-y-2 tabular-nums text-ink-2">
+            {(
+              [
+                ["Food", money(cartSubtotalCents)],
+                ["Delivery", money(deliveryFeeCents)],
+                [thermalUpgrade ? "Insulated box" : "Standard bag", money(thermalFeeCents)],
+                ["Tax", money(taxCents)],
+                ["Tip", money(tipCents)],
+                ...(discountCents > 0 ? [["Discount", `-${money(discountCents)}`]] : []),
+              ] as Array<[string, string]>
+            ).map(([k, v]) => (
+              <div key={k} className="flex justify-between">
+                <dt>{k}</dt>
+                <dd>{v}</dd>
+              </div>
+            ))}
+            <div className="flex justify-between border-t border-line pt-3 text-xl font-bold text-ink">
+              <dt>Total</dt>
+              <dd>{money(totalCents)}</dd>
+            </div>
+          </dl>
+
+          {error && (
+            <p role="alert" className="rounded-lg bg-bad/10 px-4 py-3 text-bad">
+              {error}
+            </p>
+          )}
+          <button type="submit" disabled={!user || submitting} className="btn btn-ink w-full">
+            {submitting ? "Sending to the kitchen" : "Place order"}
+          </button>
+          {!user && <p className="text-sm text-ink-2">Sign in or use a demo account to place the order.</p>}
         </div>
-      </form>
-    </div>
+      </aside>
+    </form>
   );
 }

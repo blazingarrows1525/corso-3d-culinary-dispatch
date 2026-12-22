@@ -81,15 +81,16 @@ export function CityJourney({
             <img src="/food/nyc-dusk-1200.webp" alt="" loading="lazy" className="h-full w-full object-cover" />
           }
         />
-        <div className="journey-hud" aria-hidden="true">
-          <span className="journey-swatch" style={{ background: thermalCss(temp) }} />
-          <span className="reading journey-temp">{temp.toFixed(1)}°</span>
-          <span className="journey-where">
-            {status}
-            <br />
-            {Math.round(ride * minutes)} min, {(ride * km).toFixed(1)} km
-          </span>
-        </div>
+      </div>
+
+      <div className="journey-hud" aria-hidden="true">
+        <span className="journey-swatch" style={{ background: thermalCss(temp) }} />
+        <span className="reading journey-temp">{temp.toFixed(1)}°</span>
+        <span className="journey-where">
+          {status}
+          <br />
+          {Math.round(ride * minutes)} min, {(ride * km).toFixed(1)} km
+        </span>
       </div>
 
       <ol className="journey-steps">

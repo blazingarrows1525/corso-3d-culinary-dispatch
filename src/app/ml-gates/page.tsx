@@ -8,9 +8,9 @@ import { buildMetadata } from "@/lib/seo";
 export const dynamic = "force-dynamic";
 
 function serverDecisionBadge(status: "PASS" | "WARN" | "BLOCK") {
-  if (status === "PASS") return "border-[#22d3a6]/45 bg-[#22d3a6]/15 text-[#3be8bc]";
-  if (status === "WARN") return "border-[#f5b942]/45 bg-[#f5b942]/15 text-[#fbbf24]";
-  return "border-[#ef4444]/45 bg-[#ef4444]/15 text-[#f87171]";
+  if (status === "PASS") return "border-ok/40 bg-ok/10 text-ok";
+  if (status === "WARN") return "border-warn/40 bg-warn/10 text-warn";
+  return "border-bad/40 bg-bad/10 text-bad";
 }
 
 export const metadata: Metadata = buildMetadata({
@@ -48,22 +48,22 @@ export default async function MlGatesPage() {
       {/* Header Banner */}
       <section className="glass-panel rounded-2xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="min-w-0 space-y-1.5">
-          <p className="font-mono-tech text-[11px] uppercase tracking-widest text-[#3be8bc]">
+          <p className="font-mono-tech text-xs text-ok">
             GroupKFold • Split CQR • Monotonic HistGB
           </p>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#f5f1e8]">
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
             ML Quality Gates &amp; Conformal Telemetry Observatory
           </h1>
-          <p className="text-sm text-[#c8c4b8] max-w-3xl">
+          <p className="text-sm text-ink-2 max-w-3xl">
             Newton Cooling Prior + monotonic <code>HistGradientBoostingRegressor</code> (90% Split CQR), GroupKFold Platt-calibrated <code>RandomForestClassifier</code>, and kinematic <code>IsolationForest</code>.
           </p>
         </div>
 
-        <div className="shrink-0 rounded-xl border border-white/10 bg-[#0d1017] p-3.5 font-mono-tech text-xs space-y-1">
-          <div className="text-[#3be8bc] font-semibold">
+        <div className="shrink-0 rounded-xl border border-line bg-paper-2 p-3.5 font-mono-tech text-xs space-y-1">
+          <div className="text-ok font-semibold">
             {passedCount}/{data.gates.length} Gates Passed • 90% CQR: {data.metrics.thermal.conformalEmpiricalCoveragePct}% (±{data.metrics.thermal.conformalMeanWidthC}°C, {data.holdoutSamples} holdout)
           </div>
-          <div className="text-[#c8c4b8] text-[11px]">
+          <div className="text-ink-2 text-xs">
             {data.modelVersion} • SHA-256 {data.runtimeIntegrityOk ? "VERIFIED" : "TAMPERED"}: {data.artifactSha256.slice(0, 24)}…
           </div>
         </div>
@@ -72,13 +72,13 @@ export default async function MlGatesPage() {
       {/* 7 Blocking ML Promotion Gates */}
       <section aria-labelledby="promotion-gates-heading" className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="promotion-gates-heading" className="font-display text-xl font-semibold text-[#f5f1e8]">
+          <h2 id="promotion-gates-heading" className="font-display text-xl font-semibold text-ink">
             {data.gates.length} Statistical, Conformal &amp; Behavioral Gates
           </h2>
-          <span className="font-mono-tech text-xs text-[#3be8bc]">STATUS: {data.promotionStatus}</span>
+          <span className="font-mono-tech text-xs text-ok">STATUS: {data.promotionStatus}</span>
         </div>
 
-        <div className="rounded-2xl border border-white/10 bg-[#10131b] divide-y divide-white/8">
+        <div className="rounded-2xl border border-line bg-card divide-y divide-line">
           {data.gates.map((gate) => (
             <article
               key={gate.id}
@@ -86,11 +86,11 @@ export default async function MlGatesPage() {
               className="px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5"
             >
               <div className="min-w-0">
-                <span className="font-mono-tech text-[11px] text-[#ff8652] mr-2">{gate.id}</span>
-                <span className="font-display text-sm font-semibold text-[#f5f1e8]">{gate.name}</span>
+                <span className="font-mono-tech text-xs text-heat mr-2">{gate.id}</span>
+                <span className="font-display text-sm font-semibold text-ink">{gate.name}</span>
               </div>
-              <div className="font-mono-tech text-xs text-[#3be8bc] shrink-0">
-                {gate.observed} • <strong className={gate.passed ? "text-[#3be8bc]" : "text-[#f87171]"}>{gate.passed ? "PASS" : "FAIL"}</strong>
+              <div className="font-mono-tech text-xs text-ok shrink-0">
+                {gate.observed} • <strong className={gate.passed ? "text-ok" : "text-bad"}>{gate.passed ? "PASS" : "FAIL"}</strong>
               </div>
             </article>
           ))}
@@ -105,16 +105,16 @@ export default async function MlGatesPage() {
         <article className="glass-panel rounded-2xl p-5 space-y-3 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="font-display text-lg font-semibold text-[#f5f1e8]">
+              <h3 className="font-display text-lg font-semibold text-ink">
                 Platt Sigmoid Calibration Reliability
               </h3>
-              <p className="text-xs text-[#c8c4b8]">
+              <p className="text-xs text-ink-2">
                 ECE = {data.metrics.delay.ece} (&le; 0.05) • Brier = {data.metrics.delay.brierScore} • AUC {data.metrics.delay.holdoutRocAuc} vs Dummy {data.metrics.delay.dummyRocAuc}
               </p>
             </div>
           </div>
 
-          <svg viewBox="0 0 360 205" className="w-full h-44 rounded-xl border border-white/10 bg-[#0b0d13]" role="img" aria-label="Platt Calibration Curve">
+          <svg viewBox="0 0 360 205" className="w-full h-44 rounded-xl border border-line bg-paper-2" role="img" aria-label="Platt Calibration Curve">
             <line x1={40} y1={180} x2={334} y2={20} stroke="rgba(255,255,255,0.28)" strokeDasharray="5 4" />
             <polyline
               fill="none"
@@ -138,7 +138,7 @@ export default async function MlGatesPage() {
             </text>
           </svg>
 
-          <p className="font-mono-tech text-xs text-[#c8c4b8]">
+          <p className="font-mono-tech text-xs text-ink-2">
             Confusion: TN {cm[0]?.[0] ?? 0} • FP {cm[0]?.[1] ?? 0} • FN {cm[1]?.[0] ?? 0} • TP {cm[1]?.[1] ?? 0} • F1 {data.metrics.delay.f1Score} • IsoForest AUC {data.metrics.anomaly.rocAuc}
           </p>
         </article>
@@ -146,18 +146,18 @@ export default async function MlGatesPage() {
         <article className="glass-panel rounded-2xl p-5 space-y-3 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="font-display text-lg font-semibold text-[#f5f1e8]">
+              <h3 className="font-display text-lg font-semibold text-ink">
                 Residual Importance, PSI &amp; 90% CQR District Parity
               </h3>
-              <p className="text-xs text-[#c8c4b8]">
+              <p className="text-xs text-ink-2">
                 MAE {data.metrics.thermal.holdoutMaeC}°C (-{data.metrics.thermal.rmseReductionVsPriorPct}% vs Newton Prior) • Spread {districtSpread.toFixed(4)}°C • R² {data.metrics.thermal.holdoutR2}
               </p>
             </div>
           </div>
 
-          <div className="font-mono-tech text-xs text-[#f5f1e8] space-y-1">
-            <div className="text-[#b7b3a8]">Top Permutation Signals:</div>
-            <p className="text-[#c8c4b8]">
+          <div className="font-mono-tech text-xs text-ink space-y-1">
+            <div className="text-ink-2">Top Permutation Signals:</div>
+            <p className="text-ink-2">
               {data.metrics.thermal.permutationImportance
                 .slice(0, 4)
                 .map((i) => `${i.feature}: ${i.importance.toFixed(4)}`)
@@ -165,15 +165,15 @@ export default async function MlGatesPage() {
             </p>
           </div>
 
-          <div className="font-mono-tech text-xs text-[#3be8bc] space-y-1">
-            <div className="text-[#b7b3a8]">District GroupKFold MAE (&le; 0.35°C spread):</div>
+          <div className="font-mono-tech text-xs text-ok space-y-1">
+            <div className="text-ink-2">District GroupKFold MAE (&le; 0.35°C spread):</div>
             <p>
               {districtEntries.map(([d, m]) => `${d} ${m.toFixed(3)}°C`).join(" • ")} • Hot/Cryo {data.metrics.thermal.hotMaeC}°/{data.metrics.thermal.coldMaeC}°C
             </p>
           </div>
 
-          <div className="font-mono-tech text-xs text-[#c8c4b8] space-y-1">
-            <div className="text-[#b7b3a8]">Max Feature PSI (&lt; 0.12):</div>
+          <div className="font-mono-tech text-xs text-ink-2 space-y-1">
+            <div className="text-ink-2">Max Feature PSI (&lt; 0.12):</div>
             <p>
               {Object.entries(data.metrics.psiFeatures)
                 .sort(([, a], [, b]) => b - a)
@@ -188,28 +188,28 @@ export default async function MlGatesPage() {
       {/* Live Scored Active Orders */}
       <section className="glass-panel rounded-2xl p-5 space-y-3 min-w-0">
         <div>
-          <h2 className="font-display text-xl font-semibold text-[#f5f1e8]">
+          <h2 className="font-display text-xl font-semibold text-ink">
             Live Database Orders Scored by Runtime ML Gates
           </h2>
-          <p className="text-xs text-[#c8c4b8]">
+          <p className="text-xs text-ink-2">
             Postgres telemetry scored on SSR by {data.modelVersion}
           </p>
         </div>
 
-        <div className="divide-y divide-white/8 text-xs font-mono-tech">
+        <div className="divide-y divide-line text-xs font-mono-tech">
           {data.liveOrderScores.slice(0, 3).map((o) => (
             <div key={o.orderId} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
               <div>
-                <Link href={`/orders/${o.orderId}`} prefetch={false} className="text-[#ff8652] hover:underline font-semibold mr-2">
+                <Link href={`/orders/${o.orderId}`} prefetch={false} className="text-heat hover:underline font-semibold mr-2">
                   {o.orderId}
                 </Link>
-                <span className="text-[#f5f1e8]">{o.restaurantName} ({o.district})</span>
+                <span className="text-ink">{o.restaurantName} ({o.district})</span>
               </div>
               <div className="flex items-center gap-3">
-                <span className="text-[#3be8bc]">
+                <span className="text-ok">
                   Obs {o.observedTempC}°C ({o.predictedArrivalTempC}° [{o.conformalLowerTempC}°, {o.conformalUpperTempC}°]) • SLA {(o.delayRiskProbability * 100).toFixed(1)}%
                 </span>
-                <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${serverDecisionBadge(o.overallGateDecision)}`}>
+                <span className={`rounded-lg border px-2 py-0.5 text-xs font-semibold ${serverDecisionBadge(o.overallGateDecision)}`}>
                   {o.overallGateDecision}
                 </span>
               </div>

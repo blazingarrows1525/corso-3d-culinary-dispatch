@@ -107,12 +107,12 @@ const PRESETS: { label: string; badge: string; input: StressInput }[] = [
 
 export function decisionBadge(status: "PASS" | "WARN" | "BLOCK") {
   if (status === "PASS") {
-    return "border-[#22d3a6]/45 bg-[#22d3a6]/15 text-[#3be8bc]";
+    return "border-ok/40 bg-ok/10 text-ok";
   }
   if (status === "WARN") {
-    return "border-[#f5b942]/45 bg-[#f5b942]/15 text-[#fbbf24]";
+    return "border-warn/40 bg-warn/10 text-warn";
   }
-  return "border-[#ef4444]/45 bg-[#ef4444]/15 text-[#f87171]";
+  return "border-bad/40 bg-bad/10 text-bad";
 }
 
 export function MlStressSimulator({
@@ -146,19 +146,19 @@ export function MlStressSimulator({
   return (
     <section
       aria-labelledby="stress-sim-heading"
-      className="glass-panel rounded-3xl p-6 sm:p-8 space-y-6 border border-[#ff6b2c]/25"
+      className="glass-panel rounded-3xl p-6 sm:p-8 space-y-6 border border-line-strong"
     >
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
           <h2
             id="stress-sim-heading"
-            className="font-display text-2xl font-semibold text-[#f5f1e8] flex items-center gap-2"
+            className="font-display text-2xl font-semibold text-ink flex items-center gap-2"
           >
-            <SlidersHorizontal className="h-5 w-5 text-[#ff6b2c]" />
+            <SlidersHorizontal className="h-5 w-5 text-heat" />
             <span>Interactive Conformal, Kinematic &amp; OOD Stress-Test</span>
           </h2>
-          <p className="mt-1 text-sm text-[#c8c4b8]">
-            Perturb route distance, courier velocity, ambient cold, Thermal Vault, tilt/jerk/duration shocks, or test out-of-distribution zones (<code className="text-[#f5f1e8]">POST /api/ml/gates</code>).
+          <p className="mt-1 text-sm text-ink-2">
+            Perturb route distance, courier velocity, ambient cold, Thermal Vault, tilt/jerk/duration shocks, or test out-of-distribution zones (<code className="text-ink">POST /api/ml/gates</code>).
           </p>
         </div>
 
@@ -171,7 +171,7 @@ export function MlStressSimulator({
                 setStressInput(preset.input);
                 void runStressTest(preset.input);
               }}
-              className={`rounded-xl border px-3 py-2 text-xs font-medium hover:bg-white/12 transition cursor-pointer min-h-[44px] ${decisionBadge(
+              className={`rounded-xl border px-3 py-2 text-xs font-medium hover:bg-ink/10 transition cursor-pointer min-h-[44px] ${decisionBadge(
                 preset.badge as "PASS" | "WARN" | "BLOCK"
               )}`}
             >
@@ -183,9 +183,9 @@ export function MlStressSimulator({
 
       <div className="grid gap-5 lg:grid-cols-12">
         <div className="lg:col-span-5 space-y-3 min-w-0">
-          <div className="rounded-xl border border-white/10 bg-[#0d1017] p-3.5 space-y-2.5">
-            <div className="flex justify-between font-mono-tech text-xs text-[#f5f1e8]">
-              <span className="text-[#b7b3a8]">VECTOR</span>
+          <div className="rounded-xl border border-line bg-paper-2 p-3.5 space-y-2.5">
+            <div className="flex justify-between font-mono-tech text-xs text-ink">
+              <span className="text-ink-2">VECTOR</span>
               <span>
                 {stressInput.district} • {stressInput.distanceKm} km • {stressInput.targetTempC}°C/{stressInput.ambientTempC}°C • {stressInput.maxTiltDeg}°/{stressInput.gForcePeak}G
               </span>
@@ -193,7 +193,7 @@ export function MlStressSimulator({
             <button
               type="button"
               onClick={() => setShowSliders((v) => !v)}
-              className="w-full rounded-xl border border-white/15 bg-white/6 px-4 py-2 text-xs font-medium text-[#f5f1e8] hover:bg-white/12 cursor-pointer min-h-[44px]"
+              className="w-full rounded-xl border border-line bg-ink/[0.04] px-4 py-2 text-xs font-medium text-ink hover:bg-ink/10 cursor-pointer min-h-[44px]"
             >
               {showSliders
                 ? "Hide Manual Feature Sliders"
@@ -203,10 +203,10 @@ export function MlStressSimulator({
 
           {showSliders ? (
             <div className="grid gap-4 sm:grid-cols-2 min-w-0">
-          <label className="rounded-2xl border border-white/10 bg-[#0d1017] p-3.5 space-y-1.5">
+          <label className="rounded-2xl border border-line bg-paper-2 p-3.5 space-y-1.5">
             <div className="flex justify-between text-xs">
-              <span className="text-[#c8c4b8]">Target Temp</span>
-              <span className="font-mono-tech text-[#f5f1e8]">{stressInput.targetTempC}°C</span>
+              <span className="text-ink-2">Target Temp</span>
+              <span className="font-mono-tech text-ink">{stressInput.targetTempC}°C</span>
             </div>
             <input
               type="range"
@@ -221,10 +221,10 @@ export function MlStressSimulator({
             />
           </label>
 
-          <label className="rounded-2xl border border-white/10 bg-[#0d1017] p-3.5 space-y-1.5">
+          <label className="rounded-2xl border border-line bg-paper-2 p-3.5 space-y-1.5">
             <div className="flex justify-between text-xs">
-              <span className="text-[#c8c4b8]">Route Distance</span>
-              <span className="font-mono-tech text-[#f5f1e8]">{stressInput.distanceKm} km</span>
+              <span className="text-ink-2">Route Distance</span>
+              <span className="font-mono-tech text-ink">{stressInput.distanceKm} km</span>
             </div>
             <input
               type="range"
@@ -239,10 +239,10 @@ export function MlStressSimulator({
             />
           </label>
 
-          <label className="rounded-2xl border border-white/10 bg-[#0d1017] p-3.5 space-y-1.5">
+          <label className="rounded-2xl border border-line bg-paper-2 p-3.5 space-y-1.5">
             <div className="flex justify-between text-xs">
-              <span className="text-[#c8c4b8]">Courier Speed</span>
-              <span className="font-mono-tech text-[#f5f1e8]">{stressInput.courierSpeedKmh} km/h</span>
+              <span className="text-ink-2">Courier Speed</span>
+              <span className="font-mono-tech text-ink">{stressInput.courierSpeedKmh} km/h</span>
             </div>
             <input
               type="range"
@@ -257,10 +257,10 @@ export function MlStressSimulator({
             />
           </label>
 
-          <label className="rounded-2xl border border-white/10 bg-[#0d1017] p-3.5 space-y-1.5">
+          <label className="rounded-2xl border border-line bg-paper-2 p-3.5 space-y-1.5">
             <div className="flex justify-between text-xs">
-              <span className="text-[#c8c4b8]">Ambient Weather</span>
-              <span className="font-mono-tech text-[#f5f1e8]">{stressInput.ambientTempC}°C</span>
+              <span className="text-ink-2">Ambient Weather</span>
+              <span className="font-mono-tech text-ink">{stressInput.ambientTempC}°C</span>
             </div>
             <input
               type="range"
@@ -275,10 +275,10 @@ export function MlStressSimulator({
             />
           </label>
 
-          <label className="rounded-2xl border border-white/10 bg-[#0d1017] p-3.5 space-y-1.5">
+          <label className="rounded-2xl border border-line bg-paper-2 p-3.5 space-y-1.5">
             <div className="flex justify-between text-xs">
-              <span className="text-[#c8c4b8]">Peak Gyro Tilt / Jerk</span>
-              <span className="font-mono-tech text-[#f5f1e8]">
+              <span className="text-ink-2">Peak Gyro Tilt / Jerk</span>
+              <span className="font-mono-tech text-ink">
                 {stressInput.maxTiltDeg}° / {stressInput.tiltJerkDegS}°/s
               </span>
             </div>
@@ -301,10 +301,10 @@ export function MlStressSimulator({
             />
           </label>
 
-          <label className="rounded-2xl border border-white/10 bg-[#0d1017] p-3.5 space-y-1.5">
+          <label className="rounded-2xl border border-line bg-paper-2 p-3.5 space-y-1.5">
             <div className="flex justify-between text-xs">
-              <span className="text-[#c8c4b8]">Shock G-Force Peak</span>
-              <span className="font-mono-tech text-[#f5f1e8]">{stressInput.gForcePeak}G</span>
+              <span className="text-ink-2">Shock G-Force Peak</span>
+              <span className="font-mono-tech text-ink">{stressInput.gForcePeak}G</span>
             </div>
             <input
               type="range"
@@ -319,8 +319,8 @@ export function MlStressSimulator({
             />
           </label>
 
-          <label className="rounded-2xl border border-white/10 bg-[#0d1017] p-3.5 flex items-center justify-between min-h-[48px]">
-            <span className="text-xs text-[#c8c4b8]">District</span>
+          <label className="rounded-2xl border border-line bg-paper-2 p-3.5 flex items-center justify-between min-h-[48px]">
+            <span className="text-xs text-ink-2">District</span>
             <select
               value={stressInput.district}
               onChange={(e) =>
@@ -329,18 +329,18 @@ export function MlStressSimulator({
                   district: e.target.value,
                 }))
               }
-              className="rounded-lg bg-white/10 px-2.5 py-2 font-mono-tech text-xs text-[#f5f1e8] min-h-[36px]"
+              className="rounded-lg bg-ink/[0.04] px-2.5 py-2 font-mono-tech text-xs text-ink min-h-[36px]"
             >
               {["Flatiron", "SoHo", "Tribeca", "Chelsea", "Greenwich", "Bronx"].map((d) => (
-                <option key={d} value={d} className="bg-[#0d1017]">
+                <option key={d} value={d} className="bg-paper-2">
                   {d === "Bronx" ? "Bronx (OOD)" : d}
                 </option>
               ))}
             </select>
           </label>
 
-          <div className="rounded-2xl border border-white/10 bg-[#0d1017] p-3.5 flex items-center justify-between min-h-[48px]">
-            <span className="text-xs text-[#c8c4b8]">Active Thermal Vault</span>
+          <div className="rounded-2xl border border-line bg-paper-2 p-3.5 flex items-center justify-between min-h-[48px]">
+            <span className="text-xs text-ink-2">Active Thermal Vault</span>
             <button
               type="button"
               onClick={() =>
@@ -351,8 +351,8 @@ export function MlStressSimulator({
               }
               className={`rounded-lg px-3 py-2 font-mono-tech text-xs font-semibold cursor-pointer min-h-[36px] ${
                 stressInput.thermalVaultUpgrade
-                  ? "bg-[#22d3a6]/20 text-[#3be8bc] border border-[#22d3a6]/40"
-                  : "bg-white/10 text-[#c8c4b8] border border-white/15"
+                  ? "bg-ok/10 text-ok border border-ok/40"
+                  : "bg-ink/[0.04] text-ink-2 border border-line"
               }`}
             >
               {stressInput.thermalVaultUpgrade ? "ENABLED" : "STANDARD"}
@@ -366,24 +366,24 @@ export function MlStressSimulator({
             data-testid="run-stress-test"
             disabled={runningStress}
             onClick={() => void runStressTest(stressInput)}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[#ff6b2c] px-5 py-3 text-sm font-semibold text-[#08090c] hover:bg-[#ff7f47] transition disabled:opacity-60 cursor-pointer min-h-[48px]"
+            className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-ink px-5 py-3 text-sm font-semibold text-white hover:bg-[#2b3438] transition disabled:opacity-60 cursor-pointer min-h-[48px]"
           >
             <RefreshCw className={`h-4 w-4 ${runningStress ? "animate-spin" : ""}`} />
             <span>{runningStress ? "Evaluating Ensemble..." : "Evaluate Runtime ML Gates"}</span>
           </button>
         </div>
 
-        <div className="lg:col-span-7 rounded-2xl border border-white/10 bg-[#0d1017] p-5 space-y-4 min-w-0">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/10">
+        <div className="lg:col-span-7 rounded-2xl border border-line bg-paper-2 p-5 space-y-4 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-line">
             <div className="flex items-center gap-2">
-              <Cpu className="h-4 w-4 text-[#3be8bc]" />
-              <span className="font-mono-tech text-xs text-[#c8c4b8]">
+              <Cpu className="h-4 w-4 text-ok" />
+              <span className="font-mono-tech text-xs text-ink-2">
                 RUNTIME GATE VERDICT
               </span>
             </div>
             <span
               data-testid="stress-verdict"
-              className={`rounded-full border px-3 py-1 font-mono-tech text-xs font-bold ${decisionBadge(
+              className={`rounded-lg border px-3 py-1 font-mono-tech text-xs font-bold ${decisionBadge(
                 stressResult.overallGateDecision
               )}`}
             >
@@ -392,34 +392,34 @@ export function MlStressSimulator({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="rounded-xl bg-white/5 p-3 min-w-0">
-              <div className="text-[11px] text-[#b7b3a8]">90% CQR Arrival</div>
-              <div className="mt-1 font-display text-xl font-semibold text-[#f5f1e8]">
+            <div className="rounded-xl bg-ink/[0.04] p-3 min-w-0">
+              <div className="text-xs text-ink-2">90% CQR Arrival</div>
+              <div className="mt-1 font-display text-xl font-semibold text-ink">
                 {stressResult.predictedArrivalTempC}°C
               </div>
-              <div className="font-mono-tech text-[11px] text-[#3be8bc]">
+              <div className="font-mono-tech text-xs text-ok">
                 [{stressResult.conformalLowerTempC}°, {stressResult.conformalUpperTempC}°]
               </div>
             </div>
 
-            <div className="rounded-xl bg-white/5 p-3 min-w-0">
-              <div className="text-[11px] text-[#b7b3a8]">Late SLA Risk</div>
-              <div className="mt-1 font-display text-xl font-semibold text-[#f5f1e8]">
+            <div className="rounded-xl bg-ink/[0.04] p-3 min-w-0">
+              <div className="text-xs text-ink-2">Late SLA Risk</div>
+              <div className="mt-1 font-display text-xl font-semibold text-ink">
                 {(stressResult.delayRiskProbability * 100).toFixed(1)}%
               </div>
-              <div className="font-mono-tech text-[10px] text-[#c8c4b8]">
+              <div className="font-mono-tech text-xs text-ink-2">
                 raw RF {(stressResult.delayRiskRawRfProbability * 100).toFixed(1)}%
               </div>
             </div>
 
-            <div className="rounded-xl bg-white/5 p-3 min-w-0">
-              <div className="text-[11px] text-[#b7b3a8]">IsoForest Score</div>
-              <div className="mt-1 font-display text-xl font-semibold text-[#f5f1e8]">
+            <div className="rounded-xl bg-ink/[0.04] p-3 min-w-0">
+              <div className="text-xs text-ink-2">IsoForest Score</div>
+              <div className="mt-1 font-display text-xl font-semibold text-ink">
                 {stressResult.anomalyScore.toFixed(3)}
               </div>
               <div
-                className={`font-mono-tech text-[10px] ${
-                  stressResult.isCustodyAnomaly ? "text-[#f87171]" : "text-[#3be8bc]"
+                className={`font-mono-tech text-xs ${
+                  stressResult.isCustodyAnomaly ? "text-bad" : "text-ok"
                 }`}
               >
                 {stressResult.isCustodyAnomaly ? "ANOMALY" : "NOMINAL"}
@@ -431,7 +431,7 @@ export function MlStressSimulator({
             <button
               type="button"
               onClick={() => setShowSubGates((v) => !v)}
-              className="text-xs font-mono-tech text-[#3be8bc] hover:underline cursor-pointer min-h-[32px]"
+              className="text-xs font-mono-tech text-ok hover:underline cursor-pointer min-h-[32px]"
             >
               {showSubGates
                 ? "Hide 4 Runtime Gate Details"
@@ -444,16 +444,16 @@ export function MlStressSimulator({
               {stressResult.runtimeGates.map((rg) => (
                 <div
                   key={rg.id}
-                  className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5"
+                  className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-xl border border-line bg-ink/[0.04] px-3.5 py-2.5"
                 >
                   <div className="min-w-0">
-                    <div className="font-mono-tech text-[11px] text-[#f5f1e8] font-medium">
+                    <div className="font-mono-tech text-xs text-ink font-medium">
                       {rg.name}
                     </div>
-                    <div className="text-xs text-[#c8c4b8] break-words">{rg.detail}</div>
+                    <div className="text-xs text-ink-2 break-words">{rg.detail}</div>
                   </div>
                   <span
-                    className={`self-start sm:self-center shrink-0 rounded-full border px-2 py-0.5 font-mono-tech text-[10px] font-semibold ${decisionBadge(
+                    className={`self-start sm:self-center shrink-0 rounded-lg border px-2 py-0.5 font-mono-tech text-xs font-semibold ${decisionBadge(
                       rg.status
                     )}`}
                   >

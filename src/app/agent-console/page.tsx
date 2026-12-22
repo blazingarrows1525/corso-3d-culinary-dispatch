@@ -156,13 +156,13 @@ export default function AgentConsolePage() {
   if (!isStaff) {
     return (
       <div className="mx-auto max-w-2xl px-4 py-16 text-center space-y-5">
-        <div className="mx-auto w-fit rounded-2xl border border-[#22d3a6]/40 bg-[#22d3a6]/10 p-4 text-[#22d3a6]">
+        <div className="mx-auto w-fit rounded-2xl border border-ok/40 bg-ok/10 p-4 text-ok">
           <Lock className="h-8 w-8" />
         </div>
-        <h1 className="font-display text-3xl font-semibold text-[#f5f1e8]">
+        <h1 className="font-display text-3xl font-semibold text-ink">
           Human Support Agent Workbench (RBAC Protected)
         </h1>
-        <p className="text-sm text-[#b7b3a8]">
+        <p className="text-sm text-ink-2">
           This live queue interface requires <code>support_agent</code> or{" "}
           <code>admin</code> clearance.
           {user && (
@@ -175,13 +175,13 @@ export default function AgentConsolePage() {
         <div className="flex flex-wrap justify-center gap-3">
           <Link
             href="/auth"
-            className="rounded-xl bg-[#22d3a6] px-5 py-3 text-sm font-semibold text-[#08090c] hover:bg-[#38e2b7]"
+            className="rounded-xl bg-ok px-5 py-3 text-sm font-semibold text-white hover:bg-[#084f3a]"
           >
             Sign In with Operator Credentials
           </Link>
           <Link
             href="/support"
-            className="rounded-xl border border-white/15 px-5 py-3 text-sm text-[#f5f1e8]"
+            className="rounded-xl border border-line px-5 py-3 text-sm text-ink"
           >
             Back to Customer Support
           </Link>
@@ -194,10 +194,10 @@ export default function AgentConsolePage() {
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <span className="font-mono-tech text-[11px] uppercase tracking-[0.22em] text-[#22d3a6]">
+          <span className="font-mono-tech text-xs text-ok">
             Live Specialist Workbench • {user?.name}
           </span>
-          <h1 className="mt-1 font-display text-3xl font-semibold text-[#f5f1e8]">
+          <h1 className="mt-1 font-display text-3xl font-semibold text-ink">
             Human Support Agent Console
           </h1>
         </div>
@@ -205,13 +205,13 @@ export default function AgentConsolePage() {
           <button
             type="button"
             onClick={loadThreads}
-            className="rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs text-[#f5f1e8] hover:bg-white/10 cursor-pointer"
+            className="rounded-xl border border-line bg-ink/[0.04] px-4 py-2 text-xs text-ink hover:bg-ink/10 cursor-pointer"
           >
             Refresh Queue
           </button>
           <Link
             href="/support"
-            className="rounded-xl border border-[#ff6b2c]/40 bg-[#ff6b2c]/10 px-4 py-2 text-xs text-[#ff6b2c]"
+            className="rounded-xl border border-line-strong bg-ink/8 px-4 py-2 text-xs text-heat"
           >
             Customer View
           </Link>
@@ -219,15 +219,15 @@ export default function AgentConsolePage() {
       </div>
 
       {loading ? (
-        <div className="py-16 flex justify-center text-sm text-[#b7b3a8]">
+        <div className="py-16 flex justify-center text-sm text-ink-2">
           <Loader2 className="h-5 w-5 animate-spin mr-2" />
           Loading escalated & live human queue...
         </div>
       ) : (
         <div className="grid gap-5 lg:grid-cols-12">
           {/* Queue List */}
-          <div className="lg:col-span-3 min-w-0 rounded-2xl border border-white/10 bg-[#11131a] p-4 space-y-3">
-            <div className="font-mono-tech text-[10px] uppercase tracking-wider text-[#b7b3a8]">
+          <div className="lg:col-span-3 min-w-0 rounded-2xl border border-line bg-card p-4 space-y-3">
+            <div className="font-mono-tech text-xs text-ink-2">
               Human Queue ({threads.length})
             </div>
             <div className="space-y-2 max-h-[560px] overflow-y-auto pr-1">
@@ -238,22 +238,22 @@ export default function AgentConsolePage() {
                   onClick={() => setSelectedId(t.id)}
                   className={`w-full rounded-xl border p-3 text-left transition cursor-pointer ${
                     activeThread?.id === t.id
-                      ? "border-[#22d3a6] bg-[#22d3a6]/12"
-                      : "border-white/10 bg-black/30 hover:border-white/25"
+                      ? "border-ok bg-ok/10"
+                      : "border-line bg-ink/[0.04] hover:border-line-strong"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1">
-                    <span className="font-mono-tech text-[10px] uppercase text-[#ff6b2c]">
+                    <span className="font-mono-tech text-xs text-heat">
                       {t.priority}
                     </span>
-                    <span className="font-mono-tech text-[10px] text-[#22d3a6]">
+                    <span className="font-mono-tech text-xs text-ok">
                       {t.status.replace("_", " ")}
                     </span>
                   </div>
-                  <div className="mt-1 font-semibold text-xs text-[#f5f1e8] truncate">
+                  <div className="mt-1 font-semibold text-xs text-ink truncate">
                     {t.subject}
                   </div>
-                  <div className="mt-0.5 text-[11px] text-[#b7b3a8]">
+                  <div className="mt-0.5 text-xs text-ink-2">
                     {t.customerName} {t.orderId ? `• ${t.orderId}` : ""}
                   </div>
                 </button>
@@ -262,20 +262,20 @@ export default function AgentConsolePage() {
           </div>
 
           {/* Active Chat Conversation */}
-          <div className="lg:col-span-6 min-w-0 flex h-[620px] flex-col rounded-2xl border border-white/10 bg-[#0d1017] overflow-hidden">
+          <div className="lg:col-span-6 min-w-0 flex h-[620px] flex-col rounded-2xl border border-line bg-paper-2 overflow-hidden">
             {!activeThread ? (
-              <div className="flex-1 flex items-center justify-center text-sm text-[#b0aca0]">
+              <div className="flex-1 flex items-center justify-center text-sm text-ink-3">
                 Select a ticket from the queue.
               </div>
             ) : (
               <>
-                <div className="border-b border-white/10 bg-[#121621] p-4 space-y-2">
+                <div className="border-b border-line bg-card p-4 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h2 className="font-semibold text-sm text-[#f5f1e8]">
+                      <h2 className="font-semibold text-sm text-ink">
                         {activeThread.subject}
                       </h2>
-                      <div className="text-[11px] text-[#b7b3a8]">
+                      <div className="text-xs text-ink-2">
                         Customer: {activeThread.customerName} ({activeThread.customerEmail})
                       </div>
                     </div>
@@ -283,14 +283,14 @@ export default function AgentConsolePage() {
                       <button
                         type="button"
                         onClick={() => handleThreadAction("claim")}
-                        className="min-h-[32px] rounded-lg border border-[#22d3a6]/40 bg-[#22d3a6]/12 px-2.5 py-1 text-[11px] font-medium text-[#22d3a6] cursor-pointer"
+                        className="min-h-[32px] rounded-lg border border-ok/40 bg-ok/10 px-2.5 py-1 text-xs font-medium text-ok cursor-pointer"
                       >
                         Claim
                       </button>
                       <button
                         type="button"
                         onClick={() => handleThreadAction("set_priority", "urgent")}
-                        className="min-h-[32px] rounded-lg border border-[#f5b942]/40 bg-[#f5b942]/12 px-2.5 py-1 text-[11px] font-medium text-[#f5b942] cursor-pointer"
+                        className="min-h-[32px] rounded-lg border border-warn/40 bg-warn/10 px-2.5 py-1 text-xs font-medium text-warn cursor-pointer"
                       >
                         Urgent
                       </button>
@@ -301,7 +301,7 @@ export default function AgentConsolePage() {
                             activeThread.status === "resolved" ? "reopen" : "resolve"
                           )
                         }
-                        className="min-h-[32px] rounded-lg border border-white/15 bg-white/6 px-2.5 py-1 text-[11px] text-[#f5f1e8] cursor-pointer"
+                        className="min-h-[32px] rounded-lg border border-line bg-ink/[0.04] px-2.5 py-1 text-xs text-ink cursor-pointer"
                       >
                         {activeThread.status === "resolved" ? "Reopen" : "Resolve"}
                       </button>
@@ -309,8 +309,8 @@ export default function AgentConsolePage() {
                   </div>
 
                   {activeThread.handoffSummary && (
-                    <div className="rounded-xl border border-[#ff6b2c]/30 bg-[#ff6b2c]/10 p-2.5 text-[11px] text-[#f5f1e8]">
-                      <span className="font-mono-tech text-[10px] uppercase text-[#ff6b2c] mr-1.5">
+                    <div className="rounded-xl border border-line-strong bg-ink/8 p-2.5 text-xs text-ink">
+                      <span className="font-mono-tech text-xs text-heat mr-1.5">
                         AI Escalation Brief:
                       </span>
                       {activeThread.handoffSummary}
@@ -327,7 +327,7 @@ export default function AgentConsolePage() {
                       return (
                         <div
                           key={m.id}
-                          className="rounded-lg bg-white/5 px-3 py-1.5 text-center text-[11px] text-[#b0aca0]"
+                          className="rounded-lg bg-ink/[0.04] px-3 py-1.5 text-center text-xs text-ink-3"
                         >
                           {m.content}
                         </div>
@@ -338,17 +338,17 @@ export default function AgentConsolePage() {
                         key={m.id}
                         className={`flex flex-col ${isAgent ? "items-end" : "items-start"}`}
                       >
-                        <span className="mb-1 font-mono-tech text-[10px] text-[#b0aca0]">
+                        <span className="mb-1 font-mono-tech text-xs text-ink-3">
                           {m.senderName}
                           {m.isInternalNote ? " • INTERNAL NOTE (PRIVATE)" : ""}
                         </span>
                         <div
                           className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
                             m.isInternalNote
-                              ? "border border-[#f5b942]/45 bg-[#2a2110] text-[#fde68a]"
+                              ? "border border-warn/40 bg-card text-warn"
                               : isAgent
-                                ? "bg-[#22d3a6] text-[#08090c] font-medium"
-                                : "border border-white/12 bg-[#161a24] text-[#f5f1e8]"
+                                ? "bg-ok text-white font-medium"
+                                : "border border-line bg-card text-ink"
                           }`}
                         >
                           {m.content}
@@ -364,10 +364,10 @@ export default function AgentConsolePage() {
                     e.preventDefault();
                     sendReply();
                   }}
-                  className="border-t border-white/10 bg-[#121621] p-3 space-y-2"
+                  className="border-t border-line bg-card p-3 space-y-2"
                 >
-                  <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <label className="inline-flex items-center gap-2 cursor-pointer text-[#b7b3a8]">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <label className="inline-flex items-center gap-2 cursor-pointer text-ink-2">
                       <input
                         type="checkbox"
                         checked={internalNote}
@@ -389,12 +389,12 @@ export default function AgentConsolePage() {
                           ? "Write internal dispatch note..."
                           : "Send live response to customer..."
                       }
-                      className="flex-1 rounded-xl border border-white/15 bg-black/40 px-3.5 py-2.5 text-xs text-[#f5f1e8] focus:border-[#22d3a6] focus:outline-none"
+                      className="flex-1 rounded-xl border border-line bg-ink/[0.04] px-3.5 py-2.5 text-xs text-ink focus:border-ok focus:outline-none"
                     />
                     <button
                       type="submit"
                       disabled={sending || !replyText.trim()}
-                      className="rounded-xl bg-[#22d3a6] px-4 py-2.5 text-xs font-semibold text-[#08090c] disabled:opacity-45 cursor-pointer inline-flex items-center gap-1.5"
+                      className="rounded-xl bg-ok px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-45 cursor-pointer inline-flex items-center gap-1.5"
                     >
                       <Send className="h-3.5 w-3.5" />
                       <span>Send</span>
@@ -407,8 +407,8 @@ export default function AgentConsolePage() {
 
           {/* Right Context & Macros */}
           <div className="lg:col-span-3 min-w-0 space-y-4">
-            <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4 space-y-3">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#22d3a6]">
+            <div className="rounded-2xl border border-line bg-card p-4 space-y-3">
+              <div className="flex items-center gap-2 text-xs font-semibold text-ok">
                 <Sparkles className="h-4 w-4" />
                 <span>Specialist Resolution Macros</span>
               </div>
@@ -431,10 +431,10 @@ export default function AgentConsolePage() {
                         : []
                     )
                   }
-                  className="w-full rounded-xl border border-white/12 bg-white/4 p-2.5 text-left text-xs text-[#f5f1e8] hover:border-[#22d3a6]/50 cursor-pointer"
+                  className="w-full rounded-xl border border-line bg-ink/[0.04] p-2.5 text-left text-xs text-ink hover:border-ok/40 cursor-pointer"
                 >
                   <div className="font-semibold">Attach Telemetry & Prioritize</div>
-                  <div className="text-[11px] text-[#b7b3a8]">
+                  <div className="text-xs text-ink-2">
                     Sends custody card + dispatch confirmation
                   </div>
                 </button>
@@ -455,10 +455,10 @@ export default function AgentConsolePage() {
                       ]
                     )
                   }
-                  className="w-full rounded-xl border border-white/12 bg-white/4 p-2.5 text-left text-xs text-[#f5f1e8] hover:border-[#ff6b2c]/50 cursor-pointer"
+                  className="w-full rounded-xl border border-line bg-ink/[0.04] p-2.5 text-left text-xs text-ink hover:border-line-strong cursor-pointer"
                 >
                   <div className="font-semibold">Issue 20% Credit Macro</div>
-                  <div className="text-[11px] text-[#b7b3a8]">
+                  <div className="text-xs text-ink-2">
                     Sends promo voucher card to customer
                   </div>
                 </button>
@@ -466,17 +466,17 @@ export default function AgentConsolePage() {
             </div>
 
             {effectiveLinkedOrder ? (
-              <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4 space-y-3">
+              <div className="rounded-2xl border border-line bg-card p-4 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono-tech text-[10px] uppercase text-[#ff6b2c]">
+                  <span className="font-mono-tech text-xs text-heat">
                     Linked Order Telemetry
                   </span>
-                  <ShieldCheck className="h-4 w-4 text-[#22d3a6]" />
+                  <ShieldCheck className="h-4 w-4 text-ok" />
                 </div>
-                <div className="text-sm font-mono-tech font-bold text-[#f5f1e8]">
+                <div className="text-sm font-mono-tech font-bold text-ink">
                   {effectiveLinkedOrder.id}
                 </div>
-                <div className="text-xs text-[#b7b3a8] space-y-1">
+                <div className="text-xs text-ink-2 space-y-1">
                   <div>Status: {effectiveLinkedOrder.status}</div>
                   <div>Temp: {effectiveLinkedOrder.currentTempC}°C (target {effectiveLinkedOrder.targetTempC}°C)</div>
                   <div>Seal: {effectiveLinkedOrder.sealCode} ({effectiveLinkedOrder.sealIntact ? "Intact" : "Alert"})</div>
@@ -484,14 +484,14 @@ export default function AgentConsolePage() {
                 </div>
                 <Link
                   href={`/orders/${effectiveLinkedOrder.id}`}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#ff6b2c] py-2 text-xs font-semibold text-[#08090c]"
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-ink py-2 text-xs font-semibold text-white"
                 >
                   <Box className="h-3.5 w-3.5" />
                   <span>Inspect 3D Twin</span>
                 </Link>
               </div>
             ) : (
-              <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4 text-xs text-[#b0aca0] flex items-center gap-2">
+              <div className="rounded-2xl border border-line bg-card p-4 text-xs text-ink-3 flex items-center gap-2">
                 <AlertTriangle className="h-4 w-4" />
                 <span>No order linked to selected ticket.</span>
               </div>
