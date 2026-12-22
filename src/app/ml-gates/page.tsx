@@ -176,7 +176,7 @@ export default async function PredictionsPage() {
         </h2>
         <ul className="border-t border-line">
           {data.liveOrderScores.map((o) => (
-            <li key={o.orderId} className="grid gap-x-8 gap-y-2 border-b border-line py-4 lg:grid-cols-[1.4fr_1fr_1fr_auto] lg:items-center">
+            <li key={o.orderId} className="grid gap-x-8 gap-y-2 border-b border-line py-4 lg:grid-cols-[1.4fr_1fr_1fr] lg:items-center">
               <span>
                 <strong>{o.restaurantName}</strong>
                 <span className="block text-sm text-ink-2">
@@ -189,9 +189,6 @@ export default async function PredictionsPage() {
               <span className="flex items-center gap-2">
                 <Temp c={Math.round(o.predictedArrivalTempC)} /> at the door
               </span>
-              <Link href={`/orders/${o.orderId}`} prefetch={false} className="link font-semibold">
-                Open the order
-              </Link>
             </li>
           ))}
         </ul>
@@ -201,33 +198,35 @@ export default async function PredictionsPage() {
         <h2 id="real-title" className="title-lg">
           What is real here
         </h2>
-        <dl className="space-y-6">
-          {[
-            [
-              "Ride times and lateness: real",
-              `${n(data.counts.orders)} orders by ${n(data.counts.riders)} riders over eight days in one Chinese city, published by Meituan. Riders in New York will differ, so treat the numbers as a well-tested starting point.`,
-            ],
-            [
-              "Temperature: a cooling law",
-              "Food loses heat in proportion to the gap with the air around it. Our rate for a bag sits between two published measurements, soup in a tub and chicken in a delivery bag. The box is assumed to be two and a half times better.",
-            ],
-            [
-              "Rough handling: simulated",
-              `Nobody publishes recordings of dropped dinners, so this detector learned from invented sensor readings. It catches ${data.custody.caughtPct.toFixed(1)}% of invented accidents, which says little about real ones.`,
-            ],
-          ].map(([k, v]) => (
-            <div key={k}>
-              <dt className="font-semibold">{k}</dt>
-              <dd className="mt-1 max-w-[62ch] text-ink-2">{v}</dd>
-            </div>
-          ))}
+        <div className="space-y-6">
+          <dl className="space-y-6">
+            {[
+              [
+                "Ride times and lateness: real",
+                `${n(data.counts.orders)} orders by ${n(data.counts.riders)} riders over eight days in one Chinese city, published by Meituan. Riders in New York will differ, so treat the numbers as a well-tested starting point.`,
+              ],
+              [
+                "Temperature: a cooling law",
+                "Food loses heat in proportion to the gap with the air around it. Our rate for a bag sits between two published measurements, soup in a tub and chicken in a delivery bag. The box is assumed to be two and a half times better.",
+              ],
+              [
+                "Rough handling: simulated",
+                `Nobody publishes recordings of dropped dinners, so this detector learned from invented sensor readings. It catches ${data.custody.caughtPct.toFixed(1)}% of invented accidents, which says little about real ones.`,
+              ],
+            ].map(([k, v]) => (
+              <div key={k}>
+                <dt className="font-semibold">{k}</dt>
+                <dd className="mt-1 max-w-[62ch] text-ink-2">{v}</dd>
+              </div>
+            ))}
+          </dl>
           <p className="text-sm text-ink-2">
             {data.acknowledgement} {data.licence}{" "}
             <Link href="/credits" className="link">
               All sources
             </Link>
           </p>
-        </dl>
+        </div>
       </section>
     </div>
   );

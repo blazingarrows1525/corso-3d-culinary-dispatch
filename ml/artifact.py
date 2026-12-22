@@ -10,8 +10,13 @@ from typing import Any
 
 
 def num(v: float) -> float | int:
-    """A number that prints the same in Python and JavaScript."""
-    v = float(v)
+    """A number that survives every JSON parser unchanged.
+
+    The site's bundler parses and reprints these files, and like many fast parsers it can be out by
+    one in the last of 17 digits. That once broke the signature in production only. Fifteen
+    significant digits always come back exactly.
+    """
+    v = float(f"{float(v):.15g}")
     return int(v) if math.isfinite(v) and v.is_integer() and abs(v) < 1e15 else v
 
 

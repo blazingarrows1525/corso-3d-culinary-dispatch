@@ -38,7 +38,7 @@ export async function POST(request: Request) {
   }
   const parsed = CreateThreadSchema.safeParse(body);
   if (!parsed.success) {
-    return Response.json({ error: "Validation failed", issues: parsed.error.issues }, { status: 422 });
+    return Response.json({ error: "Write a message first.", issues: parsed.error.issues }, { status: 422 });
   }
 
   const db = await getDb();
@@ -54,7 +54,7 @@ export async function POST(request: Request) {
       auth.user.role === "customer" &&
       String(orderRow.customer_id) !== auth.user.id
     ) {
-      return Response.json({ error: "Cannot attach another user's order" }, { status: 403 });
+      return Response.json({ error: "That order belongs to someone else." }, { status: 403 });
     }
   }
 
@@ -106,7 +106,7 @@ export async function POST(request: Request) {
     resourceId: threadId,
     ipAddress: getClientIp(request),
     status: "success",
-    detail: `Created ${parsed.data.channel} thread (${parsed.data.subject})`,
+    detail: `Started a conversation: ${parsed.data.subject}`,
   });
 
   const { thread } = await getChatThreadById(threadId, auth.user);

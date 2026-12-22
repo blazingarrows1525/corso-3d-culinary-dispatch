@@ -3,8 +3,10 @@ import { z } from "zod";
 import { getClientIp, recordAuditLog, requireAuth } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { emitChatUpdate } from "@/lib/event-bus";
+import { isActive } from "@/lib/order-status";
 import { appendChatMessage, getChatThreadById } from "@/lib/queries";
 import { sanitizeText } from "@/lib/security";
+import type { OrderStatus } from "@/lib/types";
 
 const PatchThreadSchema = z.object({
   action: z.enum([
@@ -120,7 +122,7 @@ export async function PATCH(
       resourceId: humanThreadId,
       ipAddress: ip,
       status: "success",
-      detail: `Escalated AI thread ${id} -> Human queue ${humanThreadId}`,
+      detail: "Asked for a person to take over from the assistant",
     });
 
     const created = (await getChatThreadById(humanThreadId, auth.user)).thread!;
@@ -130,7 +132,7 @@ export async function PATCH(
 
   if (parsed.data.action === "demo_agent_ping") {
     if (check.thread.channel !== "human") {
-      return Response.json({ error: "Demo human reply is only for human channel threads" }, { status: 422 });
+      return Response.json({ error: "Ask for a person first." }, { status: 422 });
     }
     const agentRow = await db.get(
       `SELECT id, name FROM users WHERE role = 'support_agent' LIMIT 1`
@@ -149,12 +151,19 @@ export async function PATCH(
       .reverse()
       .find((m) => m.senderType === "customer");
 
+    const order = check.thread.orderId ? await db.get(`SELECT status FROM orders WHERE id = ?`, check.thread.orderId) : undefined;
+    const doing = !order
+      ? "I am looking at this now."
+      : isActive(String(order.status) as OrderStatus)
+        ? "I am looking at your order now and have asked the rider to put you first."
+        : "I am going through the record of your order now.";
+
     await appendChatMessage({
       threadId: id,
       senderType: "human_agent",
       senderId: agentId,
       senderName: agentName,
-      content: `Hi ${check.thread.customerName || "there"}, thanks for writing. ${lastCustomerMsg ? `You said "${lastCustomerMsg.content.slice(0, 70)}". ` : ""}I am looking at ${check.thread.orderId ? "your order" : "this"} now and have asked the rider to put you first.`,
+      content: `Hi ${check.thread.customerName || "there"}, thanks for writing. ${lastCustomerMsg ? `You said "${lastCustomerMsg.content.slice(0, 70)}". ` : ""}${doing}`,
       attachments: check.thread.orderId
         ? [
             {
@@ -175,7 +184,7 @@ export async function PATCH(
   // Staff-only actions
   if (!isStaff) {
     return Response.json(
-      { error: "Only support agents or admins can perform ticket management actions." },
+      { error: "Only support staff can change a request." },
       { status: 403 }
     );
   }

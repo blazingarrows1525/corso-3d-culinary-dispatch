@@ -1,5 +1,6 @@
 import { getSessionContext, requireAuth } from "@/lib/auth";
 import { ensureRealtimeListener, subscribeOrderUpdate } from "@/lib/event-bus";
+import { forecastOrder } from "@/lib/ml/snapshot";
 import { getOrderByIdForViewer } from "@/lib/queries";
 
 export async function GET(
@@ -48,6 +49,7 @@ export async function GET(
           if (nextStamp !== lastStamp) {
             lastStamp = nextStamp;
             send("order", latest.order);
+            send("forecast", await forecastOrder(latest.order));
           }
         }
       };

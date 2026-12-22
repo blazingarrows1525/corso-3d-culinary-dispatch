@@ -120,7 +120,7 @@ export default function OrdersHistoryPage() {
                 </p>
                 <p className="text-sm text-ink-3">{order.id}</p>
               </div>
-              <div className="flex flex-wrap gap-3 lg:flex-col">
+              <div className="flex flex-wrap gap-3 lg:w-40 lg:flex-col">
                 <Link href={`/orders/${order.id}`} prefetch={false} className="btn btn-ink">
                   {isActive(order.status) ? "Follow it" : "See the record"}
                 </Link>

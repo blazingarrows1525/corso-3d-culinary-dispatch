@@ -1,13 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import {
-  QUALITY_EVENT,
-  acquireWebGLSlot,
-  createViewportPauseController,
-  getGpuTier,
-  prefersReducedMotion,
-} from "@/lib/gpu-runtime";
+import { createViewportPauseController, occupyGpu, prefersReducedMotion } from "@/lib/gpu-runtime";
+import { sceneState, useGpuNear, type ScenePhase } from "@/lib/use-gpu-near";
 import { useCorso } from "@/components/providers/CorsoProvider";
 import type { MenuItem } from "@/lib/types";
 import type { CounterScene, CounterStatus, IngredientId } from "./CounterScene";
@@ -28,82 +23,51 @@ export function IngredientCounter({ dishes }: { dishes: MenuItem[] }) {
   const { setInspectedDish } = useCorso();
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<CounterScene | null>(null);
-  const [near, setNear] = useState(false);
-  const [state, setState] = useState<"idle" | "loading" | "live" | "off">("idle");
+  const tier = useGpuNear(hostRef, "25% 0px");
+  const [phase, setPhase] = useState<ScenePhase>("waiting");
+  const state = sceneState(tier, phase);
   const [traced, setTraced] = useState(false);
   const [status, setStatus] = useState<CounterStatus | null>(null);
   const [picked, setPicked] = useState<IngredientId | null>(null);
-  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     const host = hostRef.current;
-    if (!host) return;
-    const io = new IntersectionObserver(([e]) => setNear(Boolean(e?.isIntersecting)), { rootMargin: "25% 0px" });
-    io.observe(host);
-    const again = () => setRevision((v) => v + 1);
-    window.addEventListener(QUALITY_EVENT, again);
-    return () => {
-      io.disconnect();
-      window.removeEventListener(QUALITY_EVENT, again);
-    };
-  }, []);
-
-  useEffect(() => {
-    const host = hostRef.current;
-    if (!near || !host) return;
-    const tier = getGpuTier();
-    if (tier === "none") {
-      setState("off");
-      return;
-    }
-    let cancelled = false;
-    let cleanup = () => {};
-    setState("loading");
-    const release = acquireWebGLSlot(`counter-${uid}`, () => {
-      cleanup();
-      cleanup = () => {};
-      if (!cancelled) setState("idle");
-    });
-    import("./CounterScene")
-      .then(({ CounterScene }) =>
-        cancelled
-          ? null
-          : CounterScene.create(host, {
-              tier,
-              still: prefersReducedMotion(),
-              onStatus: setStatus,
-              onPick: (id) => setPicked(id),
-            })
-      )
-      .then((scene) => {
-        if (!scene) return;
-        if (cancelled) {
+    if (!host || !tier || tier === "none") return;
+    const leave = occupyGpu(
+      async (signal) => {
+        const { CounterScene } = await import("./CounterScene");
+        signal.throwIfAborted();
+        const scene = new CounterScene(host, {
+          tier,
+          still: prefersReducedMotion(),
+          onStatus: setStatus,
+          onPick: setPicked,
+        });
+        signal.addEventListener("abort", () => {
+          sceneRef.current = null;
           scene.dispose();
-          return;
-        }
+        });
+        await scene.load();
+        signal.throwIfAborted();
         const vp = createViewportPauseController(host, (on) => (on ? scene.run() : scene.stop()));
         const ro = new ResizeObserver(() => scene.resize());
         ro.observe(host);
-        cleanup = () => {
-          sceneRef.current = null;
+        signal.addEventListener("abort", () => {
           vp.dispose();
           ro.disconnect();
-          scene.dispose();
-        };
+        });
         sceneRef.current = scene;
         setTraced(scene.traced);
-        setState("live");
+        setPhase("live");
         scene.run();
-      })
-      .catch(() => {
-        if (!cancelled) setState("off");
-      });
+      },
+      { evicted: () => setPhase("evicted"), failed: () => setPhase("failed") }
+    );
     return () => {
-      cancelled = true;
-      cleanup();
-      release();
+      leave();
+      setPhase("waiting");
     };
-  }, [near, revision, uid]);
+  }, [tier]);
 
   const firstPick = useRef(true);
   useEffect(() => {
@@ -141,7 +105,7 @@ export function IngredientCounter({ dishes }: { dishes: MenuItem[] }) {
         }}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/scans/counter-still.webp" alt="" width={1600} height={900} loading="lazy" decoding="async" className="counter-still" />
+        <img src="/scans/counter-still.webp" srcSet="/scans/counter-still-800.webp 800w, /scans/counter-still.webp 1600w" sizes="100vw" alt="" width={1600} height={900} loading="lazy" decoding="async" className="counter-still" />
       </div>
       <p id={`${uid}-d`} className="sr-only">
         Photogrammetry scans of onions, lemons, limes, ginger, pomegranate, avocado and brioche buns. Drag or use the

@@ -133,7 +133,9 @@ export interface PhotoLensOptions {
   tier: GpuTier;
   zoom?: number;
   still?: boolean;
-  onLost?: () => void;
+  /** Aborting it frees the graphics card, whether the lens is running or still loading. */
+  signal: AbortSignal;
+  onLost: () => void;
 }
 
 function loadImage(url: string): Promise<HTMLImageElement> {
@@ -146,6 +148,32 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   });
 }
 
+/** Asking for the result before it is there would freeze the page for half a second, so look in on it instead. */
+async function link(gl: WebGL2RenderingContext, vs: string, fs: string): Promise<WebGLProgram> {
+  const parallel = gl.getExtension("KHR_parallel_shader_compile");
+  const prog = gl.createProgram()!;
+  const shaders = ([
+    [gl.VERTEX_SHADER, vs],
+    [gl.FRAGMENT_SHADER, fs],
+  ] as const).map(([type, src]) => {
+    const s = gl.createShader(type)!;
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    gl.attachShader(prog, s);
+    return s;
+  });
+  gl.linkProgram(prog);
+  while (parallel && !gl.isContextLost() && !gl.getProgramParameter(prog, parallel.COMPLETION_STATUS_KHR)) {
+    await new Promise((r) => setTimeout(r, 16));
+  }
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    const log = shaders.map((s) => gl.getShaderInfoLog(s)).join("\n");
+    throw new Error(`Photo lens shader failed: ${log}`);
+  }
+  shaders.forEach((s) => gl.deleteShader(s));
+  return prog;
+}
+
 export class PhotoLensRenderer {
   readonly canvas: HTMLCanvasElement;
   state: PhotoLensState;
@@ -156,7 +184,6 @@ export class PhotoLensRenderer {
   private last = 0;
   private start = performance.now();
   private running = false;
-  private disposed = false;
   private view = [0, 0];
   private lens: [number, number] = [0.5, 0.5];
   private mix = 0;
@@ -169,25 +196,14 @@ export class PhotoLensRenderer {
   private photoSize: [number, number] = [1, 1];
   private governor;
   private opts: PhotoLensOptions;
-  private textures: WebGLTexture[] = [];
 
   static async create(
     canvas: HTMLCanvasElement,
     opts: PhotoLensOptions,
     state: PhotoLensState
   ): Promise<PhotoLensRenderer> {
-    const [photo, map] = await Promise.all([loadImage(opts.photoUrl), loadImage(opts.mapUrl)]);
-    await Promise.all([photo.decode().catch(() => {}), map.decode().catch(() => {})]);
-    return new PhotoLensRenderer(canvas, opts, state, photo, map);
-  }
-
-  private constructor(
-    canvas: HTMLCanvasElement,
-    opts: PhotoLensOptions,
-    state: PhotoLensState,
-    photo: HTMLImageElement,
-    map: HTMLImageElement
-  ) {
+    const { tier, signal } = opts;
+    signal.throwIfAborted();
     const gl = canvas.getContext("webgl2", {
       alpha: true,
       premultipliedAlpha: true,
@@ -195,20 +211,40 @@ export class PhotoLensRenderer {
       powerPreference: "high-performance",
     });
     if (!gl) throw new Error("WebGL2 is not available");
+    // A lost context lets go of its shaders and textures too.
+    signal.addEventListener("abort", () => gl.getExtension("WEBGL_lose_context")?.loseContext());
+    const steps = tier === "ultra" ? 56 : tier === "high" ? 36 : 18;
+    const bokeh = tier === "ultra" ? 28 : tier === "high" ? 12 : 0;
+    const defs = `#define STEPS ${steps}\n#define BOKEH ${bokeh}\n#define OCT ${tier === "low" ? 3 : 5}\n`;
+    const [prog, photo, map] = await Promise.all([
+      link(gl, VERT, FRAG.replace("precision highp float;", `precision highp float;\n${defs}`)),
+      loadImage(opts.photoUrl),
+      loadImage(opts.mapUrl),
+    ]);
+    await Promise.all([photo.decode().catch(() => {}), map.decode().catch(() => {})]);
+    signal.throwIfAborted();
+    return new PhotoLensRenderer(canvas, gl, prog, opts, state, photo, map);
+  }
+
+  private constructor(
+    canvas: HTMLCanvasElement,
+    gl: WebGL2RenderingContext,
+    prog: WebGLProgram,
+    opts: PhotoLensOptions,
+    state: PhotoLensState,
+    photo: HTMLImageElement,
+    map: HTMLImageElement
+  ) {
     this.canvas = canvas;
     this.gl = gl;
+    this.prog = prog;
     this.opts = opts;
     this.state = state;
     this.lens = [...state.lens];
     this.serve = state.serveC;
     this.serveB = state.serveBC;
 
-    const { tier } = opts;
-    const steps = tier === "ultra" ? 56 : tier === "high" ? 36 : 18;
-    const bokeh = tier === "ultra" ? 28 : tier === "high" ? 12 : 0;
-    const defs = `#define STEPS ${steps}\n#define BOKEH ${bokeh}\n#define OCT ${tier === "low" ? 3 : 5}\n`;
-    this.prog = this.link(VERT, FRAG.replace("precision highp float;", `precision highp float;\n${defs}`));
-    gl.useProgram(this.prog);
+    gl.useProgram(prog);
 
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -234,17 +270,19 @@ export class PhotoLensRenderer {
       this.heat = ctx.getImageData(0, 0, probe.width, probe.height);
     }
 
+    const { tier } = opts;
     const dpr = window.devicePixelRatio || 1;
     const max = Math.min(dpr, tier === "ultra" ? 2 : tier === "high" ? 1.5 : 1.25);
     this.governor = createResolutionGovernor(max, 0.6, max, () => this.resize());
     canvas.addEventListener("webglcontextlost", this.onLost);
+    opts.signal.addEventListener("abort", () => this.stop());
     this.resize();
   }
 
   private onLost = (e: Event) => {
     e.preventDefault();
     this.stop();
-    if (!this.disposed) this.opts.onLost?.();
+    if (!this.opts.signal.aborted) this.opts.onLost();
   };
 
   private u(name: string) {
@@ -252,32 +290,9 @@ export class PhotoLensRenderer {
     return this.loc[name];
   }
 
-  private link(vs: string, fs: string): WebGLProgram {
-    const { gl } = this;
-    const prog = gl.createProgram()!;
-    const shaders = ([
-      [gl.VERTEX_SHADER, vs],
-      [gl.FRAGMENT_SHADER, fs],
-    ] as const).map(([type, src]) => {
-      const s = gl.createShader(type)!;
-      gl.shaderSource(s, src);
-      gl.compileShader(s);
-      gl.attachShader(prog, s);
-      return s;
-    });
-    gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-      const log = shaders.map((s) => gl.getShaderInfoLog(s)).join("\n");
-      throw new Error(`Photo lens shader failed: ${log}`);
-    }
-    shaders.forEach((s) => gl.deleteShader(s));
-    return prog;
-  }
-
   private texture(unit: number, img: HTMLImageElement, mip: boolean) {
     const { gl } = this;
-    const tex = gl.createTexture()!;
-    this.textures.push(tex);
+    const tex = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
@@ -324,7 +339,7 @@ export class PhotoLensRenderer {
   }
 
   run() {
-    if (this.running || this.disposed) return;
+    if (this.running || this.opts.signal.aborted) return;
     this.running = true;
     this.last = performance.now();
     const tick = (now: number) => {
@@ -358,7 +373,7 @@ export class PhotoLensRenderer {
   }
 
   private draw(dt: number) {
-    if (this.disposed) return;
+    if (this.opts.signal.aborted) return;
     const { gl, state: s } = this;
     const ease = (rate: number) => 1 - Math.exp(-rate * dt);
     const k = ease(9);
@@ -397,14 +412,5 @@ export class PhotoLensRenderer {
     f1("uFade", this.fade);
     f1("uZoom", this.opts.zoom ?? 1.045);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-  }
-
-  dispose() {
-    this.disposed = true;
-    this.stop();
-    this.canvas.removeEventListener("webglcontextlost", this.onLost);
-    this.textures.forEach((t) => this.gl.deleteTexture(t));
-    this.gl.deleteProgram(this.prog);
-    this.gl.getExtension("WEBGL_lose_context")?.loseContext();
   }
 }

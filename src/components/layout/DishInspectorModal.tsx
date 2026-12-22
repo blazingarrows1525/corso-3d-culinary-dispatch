@@ -119,8 +119,8 @@ function DishView({ dish, onClose }: { dish: MenuItem; onClose: () => void }) {
               </>
             ) : (
               "No listed allergens."
-            )}{" "}
-            {dish.dietaryTags.length > 0 && `${dish.dietaryTags.join(", ")}.`}
+            )}
+            {dish.dietaryTags.length > 0 && <span className="mt-1 block">{dish.dietaryTags.join(", ")}</span>}
           </p>
 
           {dish.modifiers.length > 0 && (

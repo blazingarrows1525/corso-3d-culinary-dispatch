@@ -1,3 +1,4 @@
+import { getCityNow } from "@/lib/city/weather";
 import { getDb } from "@/lib/db";
 import { getCachedSsr } from "@/lib/ssr-cache";
 import {
@@ -36,7 +37,8 @@ interface ScorableOrder {
 }
 
 /** The forecast for one order, from where it is going and what its box has sent so far. */
-export function scoreOrder(o: ScorableOrder): MlInferenceResult & { distanceKm: number } {
+export async function forecastOrder(o: ScorableOrder): Promise<MlInferenceResult & { distanceKm: number }> {
+  const { tempC } = await getCityNow();
   const speeds = o.telemetryPoints.map((p) => p.speedKmh).filter((s) => s > 0);
   const clock = newYorkClock.formatToParts(new Date(o.createdAt));
   const part = (type: string) => clock.find((p) => p.type === type)?.value ?? "";
@@ -47,7 +49,7 @@ export function scoreOrder(o: ScorableOrder): MlInferenceResult & { distanceKm: 
       targetTempC: o.targetTempC,
       distanceKm,
       courierSpeedKmh: speeds.length ? speeds.reduce((a, b) => a + b, 0) / speeds.length : TYPICAL_SPEED_KMH,
-      ambientTempC: 18,
+      ambientTempC: tempC,
       thermalVaultUpgrade: o.thermalVaultFeeCents >= 199,
       prepWaitMin: 7,
       district: o.restaurantDistrict,
@@ -81,13 +83,13 @@ async function computeMlGatesSnapshot() {
 
   return {
     ...getMlRegistryReport(),
-    liveOrderScores: orders.map((o) => ({
+    liveOrderScores: await Promise.all(orders.map(async (o) => ({
       orderId: String(o.id),
       restaurantName: String(o.restaurant_name),
       status: String(o.status),
       targetTempC: Number(o.target_temp_c),
       observedTempC: Number(o.current_temp_c),
-      ...scoreOrder({
+      ...(await forecastOrder({
         createdAt: String(o.created_at),
         targetTempC: Number(o.target_temp_c),
         thermalVaultFeeCents: Number(o.thermal_vault_fee_cents),
@@ -104,8 +106,8 @@ async function computeMlGatesSnapshot() {
             gForce: Number(p.g_force),
             recordedAt: String(p.recorded_at),
           })),
-      }),
-    })),
+      })),
+    }))),
   };
 }
 

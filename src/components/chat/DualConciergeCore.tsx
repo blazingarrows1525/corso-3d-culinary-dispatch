@@ -62,7 +62,7 @@ export function DualConciergeCore({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [newTicketSubject, setNewTicketSubject] = useState("");
   const [showNewHumanForm, setShowNewHumanForm] = useState(false);
-  const endRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!user) return;
@@ -121,7 +121,8 @@ export function DualConciergeCore({
   }, [user, activeThread?.id]);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
+    // Only the message list moves. Scrolling the last message into view would drag the whole page along.
+    listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
   }, [activeThread?.messages?.length, channel]);
 
   const handleQuickDemoCustomerLogin = async () => {
@@ -452,7 +453,7 @@ export function DualConciergeCore({
         </div>
       )}
 
-      <div className={`flex-1 space-y-4 overflow-y-auto p-4 ${compact ? "max-h-[420px]" : ""}`} tabIndex={0} aria-label="Messages" aria-live="polite">
+      <div ref={listRef} className={`flex-1 space-y-4 overflow-y-auto p-4 ${compact ? "max-h-[420px]" : ""}`} tabIndex={0} aria-label="Messages" aria-live="polite">
         {loading && !activeThread && <p className="py-8 text-center text-ink-2">Opening your messages</p>}
         {!loading && !human && !activeThread && (
           <p className="max-w-[46ch] text-lg">Hello. I can tell you where your food is, how hot it is, what is in a dish, or fetch a person.</p>
@@ -499,7 +500,6 @@ export function DualConciergeCore({
             </div>
           );
         })}
-        <div ref={endRef} />
       </div>
 
       {!human && (

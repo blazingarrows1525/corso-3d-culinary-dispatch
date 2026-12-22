@@ -46,7 +46,7 @@ export async function GET(request: NextRequest) {
       resourceId: auth.user.id,
       ipAddress: getClientIp(request),
       status: "success",
-      detail: "User downloaded full GDPR personal data export JSON",
+      detail: "Downloaded a copy of your data",
     });
 
     return new Response(
@@ -111,7 +111,7 @@ export async function DELETE(request: NextRequest) {
     resourceId: auth.sessionId,
     ipAddress: getClientIp(request),
     status: "success",
-    detail: `Revoked ${Number(res.changes)} other active session(s)`,
+    detail: `Signed out ${Number(res.changes)} other ${Number(res.changes) === 1 ? "device" : "devices"}`,
   });
 
   return Response.json({ revokedCount: Number(res.changes) });

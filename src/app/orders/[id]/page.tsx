@@ -90,6 +90,7 @@ export default function OrderTrackerPage() {
         // ignore parse errors
       }
     });
+    es.addEventListener("forecast", (ev) => setForecast(JSON.parse((ev as MessageEvent).data)));
     return () => es.close();
   }, [user, orderId]);
 
@@ -113,7 +114,6 @@ export default function OrderTrackerPage() {
         setAutoPlay(false);
       } else {
         setOrder(data.order);
-          setForecast(data.forecast);
         if (data.order.status === "DELIVERED") {
           setAutoPlay(false);
         }
@@ -156,8 +156,7 @@ export default function OrderTrackerPage() {
       setActionBanner(data.error || "This order can no longer be cancelled");
     } else {
       setOrder(data.order);
-          setForecast(data.forecast);
-      setActionBanner("Order cancelled. The refund is on its way.");
+      setActionBanner("Order cancelled. Nothing was charged.");
     }
   };
 
@@ -172,7 +171,6 @@ export default function OrderTrackerPage() {
     const data = await res.json();
     if (res.ok) {
       setOrder(data.order);
-          setForecast(data.forecast);
       setActionBanner("Thank you. Your review is saved.");
     }
   };
@@ -226,7 +224,7 @@ export default function OrderTrackerPage() {
 
   if (!user) {
     return (
-      <div className="wrap py-20 lg:py-28">
+      <div className="wrap min-h-[70vh] py-20 lg:py-28">
         {authLoading ? (
           <h1 className="title-lg">Order {orderId}</h1>
         ) : (

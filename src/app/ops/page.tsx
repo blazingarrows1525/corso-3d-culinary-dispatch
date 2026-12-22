@@ -164,7 +164,7 @@ export default function OpsPortalPage() {
 
       {loading || !data ? (
         <p role="status" className="wrap min-h-[60vh] text-ink-2">
-          Loading the evening
+          Loading orders
         </p>
       ) : (
         <>
@@ -176,7 +176,7 @@ export default function OpsPortalPage() {
             progress={ride ? Math.max(0, (ride.progressPct - 50) / 48) : 0}
             tempAt={ride ? () => ride.currentTempC : undefined}
             label="3D operations map"
-            description={`${data.districtStats.length} kitchens and ${active.length} active orders. ${data.districtStats
+            description={`${data.districtStats.length} kitchens and ${active.length} active ${active.length === 1 ? "order" : "orders"}. ${data.districtStats
               .map((d) => `${d.name} at ${d.lat.toFixed(4)}, ${d.lng.toFixed(4)}`)
               .join("; ")}.`}
           />
@@ -197,7 +197,7 @@ export default function OpsPortalPage() {
 
           <section className="wrap pt-12" aria-labelledby="queue-title">
             <h2 id="queue-title" className="title-lg mb-6">
-              {data.orders.length} orders
+              {data.orders.length === 1 ? "One order" : `${data.orders.length} orders`}
             </h2>
             <p role="status" className={statusMsg ? "mb-6 rounded-lg bg-ink/8 px-4 py-3 font-medium" : "sr-only"}>
               {statusMsg}

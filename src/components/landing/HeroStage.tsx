@@ -21,17 +21,22 @@ export function HeroStage({ dishName, serveC }: { dishName: string; serveC: numb
     const el = mark.current;
     if (!el) return;
     el.style.setProperty("--at", `${Math.min(100, Math.max(0, (t / THERMAL_MAX_C) * 100)).toFixed(2)}%`);
-    el.textContent = `${t.toFixed(1)}°`;
+    el.classList.toggle("is-top", t > 66); // it would sit on the 75° label
+    el.firstElementChild!.textContent = `${t.toFixed(1)}°`;
   }, []);
 
   return (
     <div className="hero-stage">
       <div className="hero-scale" aria-hidden="true">
-        <span>75°</span>
-        <span ref={mark} className="hero-scale-mark" style={{ ["--at" as string]: `${(serveC / THERMAL_MAX_C) * 100}%` }}>
-          {serveC.toFixed(1)}°
+        <span
+          ref={mark}
+          className={`hero-scale-mark ${serveC > 66 ? "is-top" : ""}`}
+          style={{ ["--at" as string]: `${(serveC / THERMAL_MAX_C) * 100}%` }}
+        >
+          <span>{serveC.toFixed(1)}°</span>
         </span>
-        <span>0°</span>
+        <span className="hero-scale-max">75°</span>
+        <span className="hero-scale-min">0°</span>
       </div>
       <PhotoLens
         className="hero-photo"
@@ -50,7 +55,6 @@ export function HeroStage({ dishName, serveC }: { dishName: string; serveC: numb
       >
         <picture>
           <source media={NARROW} srcSet="/food/hero-tall-640.webp 640w, /food/hero-tall-960.webp 960w" sizes="100vw" />
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src="/food/hero-wide-1200.webp"
             srcSet="/food/hero-wide-1200.webp 1200w, /food/hero-wide-2000.webp 2000w"

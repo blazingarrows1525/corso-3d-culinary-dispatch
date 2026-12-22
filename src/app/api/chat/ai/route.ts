@@ -20,7 +20,7 @@ export async function POST(request: Request) {
   const rl = await checkSharedRateLimit(`ai-chat:${auth.user.id}`, 30, 60_000);
   if (!rl.allowed) {
     return Response.json(
-      { error: "AI Concierge rate limit exceeded. Please wait briefly." },
+      { error: "That was a lot of messages at once. Try again in a minute." },
       { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
     );
   }
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
   }
   const parsed = AiChatSchema.safeParse(body);
   if (!parsed.success) {
-    return Response.json({ error: "Invalid message format" }, { status: 422 });
+    return Response.json({ error: "Write a message first." }, { status: 422 });
   }
 
   const db = await getDb();
@@ -42,7 +42,7 @@ export async function POST(request: Request) {
   if (threadId) {
     const check = await getChatThreadById(threadId, auth.user);
     if (check.forbidden) {
-      return Response.json({ error: "Access denied to thread" }, { status: 403 });
+      return Response.json({ error: "This conversation belongs to someone else." }, { status: 403 });
     }
     if (!check.thread || check.thread.channel !== "ai") {
       threadId = undefined;

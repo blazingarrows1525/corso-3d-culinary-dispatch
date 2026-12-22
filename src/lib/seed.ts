@@ -8,11 +8,14 @@ function seedPassword(envKey: string): string {
   return crypto.randomBytes(32).toString("hex");
 }
 
-export async function seedDatabase(db: DbClient): Promise<void> {
+/**
+ * Fills an empty database. On one that is already in use, `refreshCatalogue` rewrites the words on
+ * the menu (never prices, orders or people) so that a copy change here reaches it.
+ */
+export async function seedDatabase(db: DbClient, { refreshCatalogue = false } = {}): Promise<void> {
   const existing = await db.get<{ cnt: number | string }>("SELECT COUNT(*) as cnt FROM restaurants");
-  if (existing && Number(existing.cnt) > 0) {
-    return;
-  }
+  const inUse = Number(existing?.cnt ?? 0) > 0;
+  if (inUse && !refreshCatalogue) return;
 
   const now = new Date();
   const iso = (minutesAgo: number) =>
@@ -93,7 +96,7 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       },
     ];
 
-    for (const u of users) {
+    for (const u of inUse ? [] : users) {
       await insertUser.run(
         u.id,
         u.email,
@@ -116,7 +119,9 @@ export async function seedDatabase(db: DbClient): Promise<void> {
         eta_min, eta_max, delivery_fee_cents, min_order_cents,
         kitchen_lat, kitchen_lng, district, accent_color, thermal_badge, is_open, created_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
-     ON CONFLICT DO NOTHING `);
+     ON CONFLICT (id) DO UPDATE SET
+       cuisine = excluded.cuisine, tagline = excluded.tagline, description = excluded.description,
+       thermal_badge = excluded.thermal_badge `);
 
     const restaurants = [
       {
@@ -252,7 +257,9 @@ export async function seedDatabase(db: DbClient): Promise<void> {
         dietary_tags, allergens, model_3d_type, model_3d_config, modifiers_json,
         is_featured, is_available
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
-     ON CONFLICT DO NOTHING `);
+     ON CONFLICT (id) DO UPDATE SET
+       name = excluded.name, category = excluded.category, description = excluded.description,
+       dietary_tags = excluded.dietary_tags, allergens = excluded.allergens `);
 
     const items = [
       // Kurogane Ramen Lab
@@ -972,12 +979,14 @@ export async function seedDatabase(db: DbClient): Promise<void> {
     const insertPromo = prep(`
       INSERT INTO promo_codes (code, discount_type, discount_value, min_subtotal_cents, description, active)
       VALUES (?, ?, ?, ?, ?, 1)
-     ON CONFLICT DO NOTHING `);
-    await insertPromo.run("CORSO3D", "percent", 20, 1500, "20% off spatial culinary orders over $15");
-    await insertPromo.run("FRESH15", "flat_cents", 1500, 3500, "$15 off orders $35 or more");
-    await insertPromo.run("ZEROFEE", "free_delivery", 0, 1500, "Waived courier delivery fee on orders $15+");
+     ON CONFLICT (code) DO UPDATE SET description = excluded.description `);
+    await insertPromo.run("CORSO3D", "percent", 20, 1500, "20% off orders of $15 or more");
+    await insertPromo.run("FRESH15", "flat_cents", 1500, 3500, "$15 off orders of $35 or more");
+    await insertPromo.run("ZEROFEE", "free_delivery", 0, 1500, "Free delivery on orders of $15 or more");
 
-    // 5. Seed Orders with full 3D Evidence Chains & Telemetry
+    if (inUse) return;
+
+    // 5. Sample orders with their records and readings
     const insertOrder = prep(`
       INSERT INTO orders (
         id, customer_id, restaurant_id, courier_id, status,

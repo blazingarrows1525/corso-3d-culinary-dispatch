@@ -4,33 +4,39 @@
  */
 
 // ---------------------------------------------------------------------------
-// Context slots: at most two live GPU contexts, oldest evicted first
+// Places on the graphics card: at most two live views, the oldest leaves first
 // ---------------------------------------------------------------------------
 
-const MAX_LIVE_CONTEXTS = 2;
+const MAX_LIVE_VIEWS = 2;
 
-interface ContextSlot {
-  id: string;
-  evict: () => void;
-}
+let places: Array<() => void> = [];
 
-let slots: ContextSlot[] = [];
-
-export function acquireWebGLSlot(id: string, evict: () => void): () => void {
-  slots = slots.filter((s) => s.id !== id);
-  while (slots.length >= MAX_LIVE_CONTEXTS) {
-    const oldest = slots.shift();
-    try {
-      oldest?.evict();
-    } catch {
-      // An evicted scene failing to clean up must not block the next one.
-    }
-  }
-  const slot = { id, evict };
-  slots.push(slot);
-  return () => {
-    slots = slots.filter((s) => s !== slot);
+/**
+ * Starts one GPU view in a place of its own. `start` ties everything it creates to the signal, so leaving the
+ * page or making room for another view frees the graphics card at once, even halfway through loading.
+ */
+export function occupyGpu(
+  start: (signal: AbortSignal, lost: () => void) => Promise<void>,
+  on: { evicted: () => void; failed: () => void }
+): () => void {
+  const life = new AbortController();
+  const leave = () => {
+    places = places.filter((p) => p !== makeRoom);
+    life.abort();
   };
+  const makeRoom = () => {
+    leave();
+    on.evicted();
+  };
+  const fail = () => {
+    if (life.signal.aborted) return;
+    leave();
+    on.failed();
+  };
+  while (places.length >= MAX_LIVE_VIEWS) places[0]();
+  places.push(makeRoom);
+  start(life.signal, fail).catch(fail);
+  return leave;
 }
 
 // ---------------------------------------------------------------------------
@@ -138,6 +144,9 @@ export function getGpuTier(): GpuTier {
   detected = tier;
   return tier;
 }
+
+/** Lets the page scroll and respond between two pieces of heavy work. */
+export const breathe = () => new Promise<void>((resolve) => setTimeout(resolve));
 
 export function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;

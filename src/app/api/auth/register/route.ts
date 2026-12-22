@@ -28,7 +28,7 @@ export async function POST(request: Request) {
   const rl = await checkSharedRateLimit(`register:${ip}`, 8, 10 * 60_000);
   if (!rl.allowed) {
     return Response.json(
-      { error: "Too many registrations from this address. Please wait." },
+      { error: "Too many new accounts from your network. Try again in ten minutes." },
       { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
     );
   }
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
   const parsed = RegisterSchema.safeParse(body);
   if (!parsed.success) {
     return Response.json(
-      { error: "Validation failed", issues: parsed.error.issues },
+      { error: "Fill in your name, a valid email and a password of at least 8 characters.", issues: parsed.error.issues },
       { status: 422 }
     );
   }
@@ -53,7 +53,7 @@ export async function POST(request: Request) {
   const existing = await db.get(`SELECT id FROM users WHERE LOWER(email) = ?`, email);
   if (existing) {
     return Response.json(
-      { error: "An account with this email already exists." },
+      { error: "There is already an account with this email. Sign in instead." },
       { status: 409 }
     );
   }
@@ -116,7 +116,7 @@ export async function POST(request: Request) {
     resourceId: user.id,
     ipAddress: ip,
     status: "success",
-    detail: `New customer account registered (${email})`,
+    detail: `Opened a customer account for ${email}`,
   });
 
   const res = NextResponse.json({ user }, { status: 201 });

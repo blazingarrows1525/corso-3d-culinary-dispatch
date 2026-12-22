@@ -27,7 +27,7 @@ export async function generateMetadata({
   const { slug } = await params;
   const bundle = await loadRestaurantBundle(slug);
   if (!bundle) {
-    return buildMetadata({ title: "Kitchen Not Found", noindex: true });
+    return buildMetadata({ title: "Kitchen not found", noindex: true });
   }
   const { restaurant } = bundle;
   return buildMetadata({

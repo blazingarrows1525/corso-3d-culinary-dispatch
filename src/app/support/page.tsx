@@ -58,7 +58,7 @@ export default function HelpPage() {
           I work on the support desk
         </Link>
       </div>
-      <div className="h-[min(760px,82svh)] min-h-[560px] min-w-0 overflow-hidden rounded-2xl border border-line">
+      <div className={`min-w-0 overflow-hidden rounded-2xl border border-line lg:h-[min(760px,82svh)] lg:min-h-[560px] ${user ? "h-[82svh] min-h-[560px]" : ""}`}>
         <DualConciergeCore initialChannel="ai" />
       </div>
     </div>

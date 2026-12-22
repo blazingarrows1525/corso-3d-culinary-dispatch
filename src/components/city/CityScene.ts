@@ -6,7 +6,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { Earcut } from "three/src/extras/Earcut.js";
-import { createResolutionGovernor, type GpuTier } from "@/lib/gpu-runtime";
+import { breathe, createResolutionGovernor, type GpuTier } from "@/lib/gpu-runtime";
 import {
   StreetRouter,
   sampleRoute,
@@ -17,6 +17,7 @@ import {
   rideFraction,
 } from "@/lib/city/geo";
 import { thermalRgb } from "@/lib/thermal";
+import { warmUpScene, warmUpSky } from "@/lib/three-warmup";
 import type { CityMeshMessage } from "./city.worker";
 
 export interface CityPin {
@@ -66,10 +67,70 @@ function disposeTree(root: THREE.Object3D) {
   });
 }
 
+/** One bough drawn as white on black: bare twigs in winter, leaves along them for the rest of the year. */
+function boughMask(leafy: boolean): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 512;
+  const g = canvas.getContext("2d")!;
+  g.fillRect(0, 0, 512, 512);
+  g.strokeStyle = g.fillStyle = "#fff";
+  g.lineCap = "round";
+  let seed = 23;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  const grow = (x: number, y: number, angle: number, length: number, width: number) => {
+    const [x2, y2] = [x + Math.cos(angle) * length, y - Math.sin(angle) * length];
+    g.lineWidth = width;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x2, y2);
+    g.stroke();
+    for (let i = 0; leafy && width < 5 && i < 5; i++) {
+      g.beginPath();
+      g.ellipse(x2 + (rnd() - 0.5) * 46, y2 + (rnd() - 0.5) * 46, 5 + rnd() * 6, 3 + rnd() * 3, rnd() * 3.1, 0, 7);
+      g.fill();
+    }
+    if (width < 1.5) return;
+    const forks = rnd() < 0.45 ? 3 : 2;
+    for (let i = 0; i < forks; i++) grow(x2, y2, angle + (i - (forks - 1) / 2) * 0.72 + (rnd() - 0.5) * 0.5, length * (0.7 + rnd() * 0.2), width * 0.66);
+  };
+  grow(256, 512, Math.PI / 2, 104, 13);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.anisotropy = 4;
+  return texture;
+}
+
+/** A crown made of boughs: flat cards that fan out from the trunk, the same bough seen from many sides. */
+function crownGeometry(): THREE.BufferGeometry {
+  const [pos, nor, uv, idx]: number[][] = [[], [], [], []];
+  const up = new THREE.Vector3(0, 1, 0);
+  const middle = new THREE.Vector3(0, 0.8, 0);
+  const cards = 18;
+  for (let i = 0; i < cards; i++) {
+    const turn = i * 2.4;
+    const rise = 0.35 + 1.1 * ((i * 0.618) % 1);
+    const out = new THREE.Vector3(Math.cos(turn) * Math.cos(rise), Math.sin(rise), Math.sin(turn) * Math.cos(rise));
+    const side = new THREE.Vector3().crossVectors(out, up).normalize().applyAxisAngle(out, i * 1.7);
+    const foot = new THREE.Vector3(0, 0.4 + (0.34 * i) / cards, 0);
+    idx.push(...[0, 1, 2, 0, 2, 3].map((k) => i * 4 + k));
+    for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+      const p = foot.clone().addScaledVector(out, v * 0.52).addScaledVector(side, (u - 0.5) * 0.5);
+      pos.push(...p.toArray());
+      uv.push(u, v);
+      nor.push(...p.sub(middle).normalize().toArray());
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  geometry.setIndex(idx);
+  return geometry;
+}
+
 export interface CitySceneOptions {
   tier: GpuTier;
   still: boolean;
-  /** Where to centre the loaded area, metres from the origin. */
+  /** The middle of the detailed area, metres from the origin, and how far it reaches. The rest of the city is plainer. */
   focus: { x: number; y: number };
   radius: number;
   onFrameProgress?: (p: { t: number }) => void;
@@ -83,7 +144,6 @@ export class CityScene {
   readonly controls: OrbitControls;
   router: StreetRouter | null = null;
   route: CityRoute | null = null;
-  buildingCount = 0;
 
   private composer: EffectComposer | null = null;
   private bloom: UnrealBloomPass | null = null;
@@ -104,7 +164,7 @@ export class CityScene {
   private routeGroup = new THREE.Group();
   private routeMat: THREE.ShaderMaterial | null = null;
   private beacon = new THREE.Group();
-  private pins: Array<{ el: HTMLElement; at: THREE.Vector3; id: string }> = [];
+  private pins: Array<{ el: HTMLElement; at: THREE.Vector3; tone: CityPin["tone"] }> = [];
   private courierEl: HTMLElement;
   private overlay: HTMLDivElement;
   private cars: {
@@ -119,6 +179,8 @@ export class CityScene {
   private raf = 0;
   private running = false;
   private disposed = false;
+  private wholeRoute: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
+  private ready = false;
   private last = 0;
   private mode: CityCamera = "orbit";
   private progress = 0;
@@ -217,7 +279,10 @@ export class CityScene {
       }
       this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.5, 0.55, 0.9);
       this.composer.addPass(this.bloom);
-      this.composer.addPass(new OutputPass());
+      const output = new OutputPass();
+      // It would choose these on the first frame. Chosen now, its shader is built early with the others.
+      output.material.defines = { SRGB_TRANSFER: "", ACES_FILMIC_TONE_MAPPING: "" };
+      this.composer.addPass(output);
     }
 
     const dpr = window.devicePixelRatio || 1;
@@ -245,16 +310,33 @@ export class CityScene {
       json<number[]>("/city/shore.json"),
       json<Array<{ name: string; ring: number[] }>>("/city/parks.json"),
       this.loadBuildings(),
+      warmUpSky(this.renderer, this.pmrem, this.skyMat),
     ]);
     if (this.disposed) return;
     this.router = new StreetRouter(graph);
-    this.addGround(shore, parks);
-    this.addStreets(graph);
-    this.addBuildings(mesh);
-    this.addTowers(mesh.towers);
-    this.addTrees(parks, graph);
-    this.addStreetLife(graph);
-    if (this.opts.tier !== "low" || !this.opts.still) this.addCars();
+    for (const add of [
+      () => this.addGround(shore, parks),
+      () => this.addStreets(graph),
+      () => this.addBuildings(mesh),
+      () => this.addTowers(mesh.towers),
+      () => this.addTrees(parks, graph),
+      () => this.addStreetLife(graph),
+      () => (this.opts.tier !== "low" || !this.opts.still) && this.addCars(),
+    ]) {
+      add();
+      await breathe();
+      if (this.disposed) return;
+    }
+  }
+
+  /** Sets the light and builds the shaders for it. Nothing is drawn before this is done. */
+  async prepare(date: Date, weather: CityWeather): Promise<void> {
+    this.setEnvironment(date, weather);
+    await breathe();
+    await warmUpScene(this.renderer, this.scene, this.camera, this.composer);
+    if (this.disposed) return;
+    this.ready = true;
+    this.invalidate();
   }
 
   private loadBuildings(): Promise<CityMeshMessage> {
@@ -280,7 +362,6 @@ export class CityScene {
   }
 
   private addBuildings(m: CityMeshMessage) {
-    this.buildingCount = m.count;
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(m.position, 3));
     g.setAttribute("normal", new THREE.BufferAttribute(m.normal, 4, true));
@@ -330,7 +411,7 @@ vec3 facade; vec3 inside; float winMask; float litAmt; vec3 litCol; float shop;`
       float frame=(smoothstep(lo.x-.035,lo.x-.03,f.x)*(1.-smoothstep(hi.x+.03,hi.x+.035,f.x))*smoothstep(lo.y-.03,lo.y-.025,f.y)*(1.-smoothstep(hi.y+.05,hi.y+.055,f.y))-a.x*a.y)*(1.-lod)*up; facade=mix(facade,k<.46?vec3(.60,.55,.47):facade*1.25,clamp(frame,0.,1.)*.8);
       float mid=(1.-smoothstep(.012,.02+w.y,abs(f.y-(lo.y+hi.y)*.5)))*(1.-lod); winMask*=1.-mid*.85; float band=smoothstep(.0,.04,fract(vWall.y/(fl*5.)))*1.; facade*=mix(1.14,1.,band); }
     float occ=cH(id+seed*91.); float p=mix(.10,.34,fract(seed*13.)); float on=step(1.-p,occ); float c5=smoothstep(.28,1.1,max(w.x,w.y)/5.); float on5=mix(step(1.-p,cH(floor(q/5.)+seed*17.)),p,c5); on=mix(on,on5*.85,lod);
-    litAmt=on*winMask*uNight; if(lod<.5) inside=room(clamp((f-lo)/(hi-lo),0.,1.),vec2(bay,fl)*(hi-lo),id,seed,vec3(1.)); float tone=cH(id*1.7+seed*37.); litCol=mix(vec3(1.,.60,.26),vec3(1.,.84,.60),tone); if(tone>.90) litCol=vec3(.62,.80,1.); float blind=mix(.55,1.,step(cH(id+8.)*.7,1.-f.y)); litCol*=mix((.16+.62*cH(id+3.))*blind,mix(.72,.42,c5),lod); if(lod<.5){ litCol*=mix(inside*2.6,vec3(1.),smoothstep(.1,.5,lod)); }
+    litAmt=on*winMask*uNight; if(lod<.5) inside=room(clamp((f-lo)/(hi-lo),0.,1.),vec2(bay,fl)*(hi-lo),id,seed,vec3(1.)); float tone=cH(id*1.7+seed*37.); litCol=mix(vec3(1.,.60,.26),vec3(1.,.84,.60),tone); if(tone>.90) litCol=vec3(.62,.80,1.); float blind=mix(.55,1.,step(cH(id+8.)*.7,1.-f.y)); litCol*=mix((.16+.62*cH(id+3.))*blind,mix(.72,.42,c5),lod); if(lod<.5){ litCol*=mix(inside*1.5,vec3(1.),smoothstep(.1,.5,lod)); }
     float s=step(vWall.y,4.2)*step(.5,vWall.y); vec2 sq=vec2(vWall.x/5.2,vWall.y/4.2); vec2 sid=floor(sq); vec2 sf=fract(sq); vec2 sw=fwidth(sq);
     float open=step(.38,cH(sid+seed*53.)); shop=s*open*smoothstep(.07-sw.x,.07+sw.x,sf.x)*(1.-smoothstep(.93-sw.x,.93+sw.x,sf.x))*smoothstep(.10,.14,sf.y)*(1.-smoothstep(.70,.74,sf.y));
     vec3 awn=mix(vec3(.24,.04,.04),vec3(.03,.14,.11),step(.5,cH(sid+seed*11.))); facade=mix(facade,awn,s*open*step(.74,sf.y)*step(sf.y,.95)*(1.-smoothstep(.2,.8,sw.x)));
@@ -527,30 +608,39 @@ vec3 facade; vec3 inside; float winMask; float litAmt; vec3 litCol; float shop;`
       if (rank <= 2 && rnd() < 0.3) spots.push([x, y, 0.55 + rnd() * 0.45]);
     });
     if (!spots.length) return;
-    const crown = new THREE.IcosahedronGeometry(0.42, 2);
-    const p = crown.getAttribute("position");
-    for (let i = 0; i < p.count; i++) {
-      const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
-      const k = 1 + 0.2 * Math.sin(x * 17 + y * 11) * Math.cos(z * 19 - y * 7);
-      p.setXYZ(i, x * k, y * k * 1.12 + 0.82, z * k);
-    }
-    crown.computeVertexNormals();
-    const leaf = new THREE.InstancedMesh(crown, new THREE.MeshStandardMaterial({ roughness: 1 }), spots.length);
+    const month = new Date().getMonth();
+    const bare = month === 11 || month < 3;
+    const [hue, sat, light] = bare ? [0.07, 0.16, 0.2] : month < 5 ? [0.23, 0.42, 0.36] : month < 9 ? [0.27, 0.4, 0.24] : [0.08, 0.62, 0.34];
+    const alphaMap = boughMask(!bare);
+    const boughs = new THREE.InstancedMesh(
+      crownGeometry(),
+      new THREE.MeshStandardMaterial({ alphaMap, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 1 }),
+      spots.length
+    );
+    // Light it as one round crown. Shaded card by card, every other one would turn black.
+    boughs.material.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace(
+        "#include <normal_fragment_begin>",
+        "float faceDirection=1.; vec3 normal=normalize(vNormal); vec3 nonPerturbedNormal=normal;"
+      );
+    };
+    boughs.customDepthMaterial = new THREE.MeshDepthMaterial({ alphaMap, alphaTest: 0.3, side: THREE.DoubleSide });
+    boughs.userData.noOcclusion = true;
     const trunk = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.03, 0.05, 0.6, 6).translate(0, 0.3, 0),
-      new THREE.MeshStandardMaterial({ color: 0x40342a, roughness: 1 }),
+      new THREE.CylinderGeometry(0.016, 0.032, 0.78, 7).translate(0, 0.39, 0),
+      new THREE.MeshStandardMaterial({ color: 0x40362d, roughness: 1 }),
       spots.length
     );
     const m = new THREE.Matrix4();
     const c = new THREE.Color();
     spots.forEach(([x, y, s], i) => {
       m.makeRotationY(s * 40).scale(new THREE.Vector3(s, s, s)).setPosition(x * U, 0.03, -y * U);
-      leaf.setMatrixAt(i, m);
+      boughs.setMatrixAt(i, m);
       trunk.setMatrixAt(i, m);
-      leaf.setColorAt(i, c.setHSL(0.09 + (s % 0.13), 0.34, 0.2 + (s % 0.1)));
+      boughs.setColorAt(i, c.setHSL(hue + (s % 0.05) - 0.025, sat, light + (s % 0.1) - 0.05));
     });
-    leaf.castShadow = true;
-    this.scene.add(leaf, trunk);
+    boughs.castShadow = trunk.castShadow = true;
+    this.scene.add(boughs, trunk);
   }
 
   /** Walks both kerbs of every street inside the loaded area. */
@@ -761,7 +851,7 @@ vec3 facade; vec3 inside; float winMask; float litAmt; vec3 litCol; float shop;`
       span.textContent = p.label;
       el.appendChild(span);
       this.overlay.appendChild(el);
-      return { el, at: v3(l.x, 46, l.y), id: p.id };
+      return { el, at: v3(l.x, 40, l.y), tone: p.tone };
     });
     this.invalidate();
   }
@@ -770,6 +860,12 @@ vec3 facade; vec3 inside; float winMask; float litAmt; vec3 litCol; float shop;`
     if (!this.router) return null;
     const route = this.router.route(from, to);
     this.route = route;
+    this.wholeRoute = null;
+    // Doors open onto the street, so the pins stand where the ride begins and ends.
+    for (const pin of this.pins) {
+      const stop = pin.tone === "door" ? route.points[route.points.length - 1] : route.points[0];
+      pin.at.copy(v3(stop.x, 40, stop.y));
+    }
     disposeTree(this.routeGroup);
     this.routeGroup.clear();
     const n = Math.max(24, Math.min(900, Math.round(route.lengthM / 4)));
@@ -1043,6 +1139,33 @@ vec3 facade; vec3 inside; float winMask; float litAmt; vec3 litCol; float shop;`
 
   // -------------------------------------------------------------------- frames
 
+  /** Backs away until the kitchen, the door and the streets between them clear everything laid over the map. */
+  private frameRoute(r: CityRoute): { pos: THREE.Vector3; look: THREE.Vector3 } {
+    const points = [0, 0.25, 0.5, 0.75, 1].map((t) => sampleRoute(r, t));
+    const [a, b] = [points[0], points[4]];
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    // The route runs across a wide screen, and up a tall one.
+    const tall = this.camera.aspect < 0.9;
+    const yaw = tall ? Math.atan2(b.y - a.y, b.x - a.x) + 0.3 : -1.15;
+    const clear = tall ? { side: 0.6, top: 0.12, bottom: -0.55 } : { side: 0.8, top: 0.45, bottom: -0.65 };
+    const eye = this.camera.clone();
+    for (let d = 500; ; d *= 1.04) {
+      // Looking a little past the middle lowers the route on the screen, out from under the temperature.
+      for (let past = 0; past <= 0.6; past += 0.05) {
+        const pos = v3(mid.x + Math.cos(yaw) * d, d * (tall ? 0.42 : 0.5), mid.y + Math.sin(yaw) * d);
+        const look = v3(mid.x - Math.cos(yaw) * d * past, 0, mid.y - Math.sin(yaw) * d * past);
+        eye.position.copy(pos);
+        eye.lookAt(look);
+        eye.updateMatrixWorld();
+        const fits = points.every((p) => {
+          const s = v3(p.x, 0, p.y).project(eye);
+          return Math.abs(s.x) < clear.side && s.y < clear.top && s.y > clear.bottom;
+        });
+        if (fits || d > 8000) return { pos, look };
+      }
+    }
+  }
+
   private desiredCamera(): { pos: THREE.Vector3; look: THREE.Vector3 } | null {
     const r = this.route;
     if (!r) return null;
@@ -1050,9 +1173,8 @@ vec3 facade; vec3 inside; float winMask; float litAmt; vec3 litCol; float shop;`
     const a = r.points[0];
     const b = r.points[r.points.length - 1];
     const span = Math.max(500, Math.hypot(a.x - b.x, a.y - b.y));
-    const narrow = this.camera.aspect < 0.9 ? 1.5 : 1;
     const wide = (yaw: number, k = 1) => ({
-      pos: v3(mid.x + Math.cos(yaw) * span * 1.02 * k * narrow, span * 0.5 * k * narrow, mid.y + Math.sin(yaw) * span * 1.02 * k * narrow),
+      pos: v3(mid.x + Math.cos(yaw) * span * 1.02 * k, span * 0.5 * k, mid.y + Math.sin(yaw) * span * 1.02 * k),
       look: v3(mid.x - Math.cos(yaw) * span * 0.12, 0, mid.y - Math.sin(yaw) * span * 0.12),
     });
     const chase = (t: number, back: number, up: number, ahead: number) => {
@@ -1061,24 +1183,28 @@ vec3 facade; vec3 inside; float winMask; float litAmt; vec3 litCol; float shop;`
         let x = 0;
         let y = 0;
         for (let i = -2; i <= 2; i++) {
-          const s = sampleRoute(r, t + (d + i * 9) / r.lengthM);
-          x += s.x / 5;
-          y += s.y / 5;
+          const metres = t * r.lengthM + d + i * 9;
+          const s = sampleRoute(r, metres / r.lengthM);
+          const before = Math.min(0, metres); // the street carries on behind the kitchen
+          x += (s.x + Math.cos(s.heading) * before) / 5;
+          y += (s.y + Math.sin(s.heading) * before) / 5;
         }
         return { x, y };
       };
       const p = avg(-back);
       const q = avg(ahead);
-      const early = Math.max(0, back - t * r.lengthM); // before there is street behind us, lift off
-      return { pos: v3(p.x, up + early * 0.5, p.y), look: v3(q.x, 5, q.y) };
+      return { pos: v3(p.x, up, p.y), look: v3(q.x, 5, q.y) };
     };
-    const at = (p: { x: number; y: number }, yaw: number, d: number, up: number) => ({
-      pos: v3(p.x + Math.cos(yaw) * d, up, p.y + Math.sin(yaw) * d),
-      look: v3(p.x, 14, p.y),
-    });
-    if (this.mode === "overview") return wide(-1.15);
+    const whole = () => (this.wholeRoute ??= this.frameRoute(r));
+    if (this.mode === "overview") return whole();
     if (this.mode === "follow") return chase(this.shown, 46, 21, 26);
-    if (this.mode === "door") return at(b, -0.9, 190, 150);
+    // From down the street, where nothing stands in the way.
+    const door = () => {
+      const { heading } = sampleRoute(r, 1 - 12 / r.lengthM);
+      const [x, y] = [Math.cos(heading), Math.sin(heading)];
+      return { pos: v3(b.x - x * 105, 46, b.y - y * 105), look: v3(b.x + x * 12, 8, b.y + y * 12) };
+    };
+    if (this.mode === "door") return door();
     if (this.mode === "journey") {
       const t = this.journeyShown;
       const mixCam = (p: ReturnType<typeof wide>, q: ReturnType<typeof wide>, k: number) => {
@@ -1086,10 +1212,12 @@ vec3 facade; vec3 inside; float winMask; float litAmt; vec3 litCol; float shop;`
         return { pos: p.pos.clone().lerp(q.pos, e), look: p.look.clone().lerp(q.look, e) };
       };
       const ride = (x: number) => chase(THREE.MathUtils.clamp((x - 0.3) / 0.52, 0, 1), 46, 21, 26);
-      if (t < 0.16) return mixCam(wide(-1.0 - t * 1.2, 1.25), at(a, -1.5, 240, 190), t / 0.16);
-      if (t < 0.32) return mixCam(at(a, -1.5 - (t - 0.16) * 0.8, 240, 190), ride(0.32), (t - 0.16) / 0.16);
+      const opening = this.camera.aspect < 0.9 ? whole() : wide(-1.0 - t * 1.2, 1.25);
+      const above = chase(0, 190, 150, 30); // over the kitchen's own street, so the way down is clear
+      if (t < 0.16) return mixCam(opening, above, t / 0.16);
+      if (t < 0.32) return mixCam(above, ride(0.32), (t - 0.16) / 0.16);
       if (t < 0.84) return ride(t);
-      return mixCam(ride(0.84), at(b, -0.7, 170, 135), (t - 0.84) / 0.16);
+      return mixCam(ride(0.84), door(), (t - 0.84) / 0.16);
     }
     return null;
   }
@@ -1141,14 +1269,19 @@ vec3 facade; vec3 inside; float winMask; float litAmt; vec3 litCol; float shop;`
   private render() {
     if (this.composer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
-    this.pins.forEach((p) => this.placeLabel(p.el, p.at));
+    // Above the rooftops from afar, at the entrance once the camera is in the street.
+    const atDoor = this.mode === "door" || (this.mode === "journey" && this.journeyShown > 0.9);
+    this.pins.forEach((p) => {
+      p.at.y = (atDoor && p.tone === "door" ? 7 : 40) * U;
+      this.placeLabel(p.el, p.at);
+    });
     if (this.route) this.placeLabel(this.courierEl, this.project.copy(this.beacon.position).add(new THREE.Vector3(0, 0.5, 0)).clone());
     else this.courierEl.style.opacity = "0";
   }
 
   /** Draw one frame now if the loop is idle (reduced motion, or paused offscreen). */
   invalidate() {
-    if (this.running || this.disposed || !this.opts.still) return;
+    if (this.running || this.disposed || !this.ready || !this.opts.still) return;
     this.step(0);
     this.render();
   }
@@ -1162,6 +1295,7 @@ vec3 facade; vec3 inside; float winMask; float litAmt; vec3 litCol; float shop;`
     this.composer?.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.wholeRoute = null;
     this.invalidate();
   }
 

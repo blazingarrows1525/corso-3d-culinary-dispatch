@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   QUALITY_EVENT,
-  acquireWebGLSlot,
   createViewportPauseController,
   getGpuTier,
+  occupyGpu,
   prefersReducedMotion,
 } from "@/lib/gpu-runtime";
 import { thermalCss } from "@/lib/thermal";
@@ -72,7 +72,6 @@ export function PhotoLens({
 }: PhotoLensProps) {
   const uid = useId();
   const hostRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const chipRef = useRef<HTMLSpanElement>(null);
   const glRef = useRef<PhotoLensRenderer | null>(null);
   const pointerRef = useRef<{ x: number; y: number; active: boolean }>({
@@ -80,6 +79,8 @@ export function PhotoLens({
     y: rest[1],
     active: false,
   });
+  /** After making room for another view it stays a photograph until it has left the screen once. */
+  const sitOut = useRef(false);
   const [armed, setArmed] = useState(false);
   const [live, setLive] = useState(false);
   const [spoken, setSpoken] = useState("");
@@ -132,16 +133,19 @@ export function PhotoLens({
     let timer = 0;
     const io = new IntersectionObserver(
       ([entry]) => {
-        if (!entry?.isIntersecting) return;
+        if (!entry?.isIntersecting) sitOut.current = false;
+        if (!entry?.isIntersecting || sitOut.current) return;
         io.disconnect();
+        // Stay out of the way of a page that is still loading; start at once in a dish that was just opened.
+        const loaded = document.readyState === "complete";
         const go = () => {
           timer = window.setTimeout(() => {
             if ("requestIdleCallback" in window) {
               idle = window.requestIdleCallback(arm, { timeout: 1500 });
             } else arm();
-          }, 500);
+          }, loaded ? 0 : 500);
         };
-        if (document.readyState === "complete") go();
+        if (loaded) go();
         else window.addEventListener("load", go, { once: true });
       },
       { threshold: 0.2 }
@@ -184,106 +188,81 @@ export function PhotoLens({
   useEffect(() => {
     const host = hostRef.current;
     if (!armed || !host) return;
-    let cancelled = false;
-    let cleanup = () => {};
-    const canvas = document.createElement("canvas");
-    canvas.className = "photo-lens-canvas";
-    canvas.setAttribute("aria-hidden", "true");
-    canvasRef.current = canvas;
-    const still = prefersReducedMotion();
+    // The photograph underneath is the fallback.
+    const stepBack = () => {
+      sitOut.current = true;
+      setArmed(false);
+    };
+    return occupyGpu(
+      async (signal, onLost) => {
+        const canvas = document.createElement("canvas");
+        canvas.className = "photo-lens-canvas";
+        canvas.setAttribute("aria-hidden", "true");
+        host.appendChild(canvas);
+        signal.addEventListener("abort", () => {
+          glRef.current = null;
+          setLive(false);
+          canvas.remove();
+        });
 
-    const release = acquireWebGLSlot(`photo-${uid}`, () => setArmed(false));
-    host.appendChild(canvas);
-
-    const url =
-      photoUrlLarge && host.clientWidth * Math.min(2, window.devicePixelRatio) > 1000
-        ? photoUrlLarge
-        : photoUrl;
-
-    import("./photo-lens-gl")
-      .then((m) =>
-        m.PhotoLensRenderer.create(
+        const still = prefersReducedMotion();
+        const large = host.clientWidth * Math.min(2, window.devicePixelRatio) > 1000;
+        const url = (large && photoUrlLarge) || photoUrl;
+        const { PhotoLensRenderer } = await import("./photo-lens-gl");
+        const r = await PhotoLensRenderer.create(
           canvas,
-          { photoUrl: url, mapUrl, focal, tier: getGpuTier(), zoom, still, onLost: () => setArmed(false) },
+          { photoUrl: url, mapUrl, focal, tier: getGpuTier(), zoom, still, signal, onLost },
           { ...targetRef.current }
-        )
-      )
-      .then((r) => {
-        if (cancelled) {
-          r.dispose();
-          return;
-        }
+        );
+        signal.throwIfAborted();
         glRef.current = r;
         setLive(true);
-        if (still) {
+
+        const settle = () => {
           r.settle();
           placeChip();
-          const ro = new ResizeObserver(() => {
-            r.resize();
-            r.settle();
-            placeChip();
-          });
-          ro.observe(host);
-          cleanup = () => {
-            ro.disconnect();
-            r.dispose();
-          };
+        };
+        const ro = new ResizeObserver(() => {
+          r.resize();
+          if (still) settle();
+        });
+        ro.observe(host);
+        signal.addEventListener("abort", () => ro.disconnect());
+        if (still) {
+          settle();
           return;
         }
-        const vp = createViewportPauseController(host, (on) => {
-          if (on) {
-            r.run();
-            loop();
-          } else {
-            r.stop();
-            cancelAnimationFrame(raf);
-          }
-        });
+
         let raf = 0;
         const t0 = performance.now();
-        const loop = () => {
-          cancelAnimationFrame(raf);
-          const step = (now: number) => {
-            const p = pointerRef.current;
-            if (p.active) r.state.lens = [p.x, p.y];
-            else if (drift) {
-              const a = (now - t0) / 1000;
-              r.state.lens = [
-                rest[0] + Math.sin(a * 0.42) * 0.11,
-                rest[1] + Math.sin(a * 0.67 + 0.8) * 0.07,
-              ];
-            } else r.state.lens = [rest[0], rest[1]];
-            placeChip();
-            raf = requestAnimationFrame(step);
-          };
+        const step = (now: number) => {
+          const p = pointerRef.current;
+          if (p.active) r.state.lens = [p.x, p.y];
+          else if (drift) {
+            const a = (now - t0) / 1000;
+            r.state.lens = [
+              rest[0] + Math.sin(a * 0.42) * 0.11,
+              rest[1] + Math.sin(a * 0.67 + 0.8) * 0.07,
+            ];
+          } else r.state.lens = [rest[0], rest[1]];
+          placeChip();
           raf = requestAnimationFrame(step);
         };
-        const ro = new ResizeObserver(() => r.resize());
-        ro.observe(host);
-        if (vp.isActive()) {
-          r.run();
-          loop();
-        }
-        cleanup = () => {
+        const setRunning = (on: boolean) => {
           cancelAnimationFrame(raf);
-          ro.disconnect();
-          vp.dispose();
-          r.dispose();
+          if (!on) return r.stop();
+          r.run();
+          raf = requestAnimationFrame(step);
         };
-      })
-      .catch(() => {
-        // The photograph underneath is the fallback.
-        if (!cancelled) setArmed(false);
-      });
-
-    return () => {
-      cancelled = true;
-      cleanup();
-      glRef.current = null;
-      setLive(false);
-      canvas.remove();
-      release();
-    };
+        const viewport = createViewportPauseController(host, setRunning);
+        signal.addEventListener("abort", () => {
+          viewport.dispose();
+          setRunning(false);
+        });
+        setRunning(viewport.isActive());
+      },
+      { evicted: stepBack, failed: stepBack }
+    );
     // Renderer identity depends only on the assets; everything else flows through targetRef.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [armed, photoUrl, mapUrl]);

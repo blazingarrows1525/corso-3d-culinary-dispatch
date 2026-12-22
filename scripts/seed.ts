@@ -11,8 +11,8 @@ async function main() {
   const db = await getDb();
   console.log(`[db:seed] Connected to dialect=${db.dialect}`);
   await runMigrations(db);
-  await seedDatabase(db);
-  console.log("[db:seed] Migrations applied and seed completed idempotently.");
+  await seedDatabase(db, { refreshCatalogue: true });
+  console.log("[db:seed] Schema and menu text are up to date.");
   await db.close();
 }
 

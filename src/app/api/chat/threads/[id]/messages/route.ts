@@ -35,7 +35,7 @@ export async function POST(
   const rl = await checkSharedRateLimit(`chat-msg:${auth.user.id}`, 40, 60_000);
   if (!rl.allowed) {
     return Response.json(
-      { error: "Message rate limit reached." },
+      { error: "That was a lot of messages at once. Try again in a minute." },
       { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
     );
   }
@@ -57,13 +57,13 @@ export async function POST(
   }
   const parsed = PostMessageSchema.safeParse(body);
   if (!parsed.success) {
-    return Response.json({ error: "Invalid message payload" }, { status: 422 });
+    return Response.json({ error: "Write a message first." }, { status: 422 });
   }
 
   const isStaff = auth.user.role === "support_agent" || auth.user.role === "admin";
   if (parsed.data.isInternalNote && !isStaff) {
     return Response.json(
-      { error: "Only support agents can post internal notes." },
+      { error: "Only support staff can write private notes." },
       { status: 403 }
     );
   }

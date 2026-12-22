@@ -13,12 +13,12 @@ export interface CityMeshMessage {
   info: Float32Array;
   index: Uint32Array;
   towers: Float32Array;
-  count: number;
 }
 
 interface Request {
   url: string;
   centre: [number, number];
+  /** Metres around the centre that get cornices, roof rooms and water towers. Beyond it a building is a plain block. */
   radius: number;
 }
 
@@ -61,7 +61,6 @@ self.onmessage = async (event: MessageEvent<Request>) => {
     let x = 0;
     let y = 0;
     let v = 0;
-    let built = 0;
     const wrap = (n: number) => ((n + 32768) & 65535) - 32768;
 
     const prism = (ring: number[], z0: number, z1: number, seed: number, h: number) => {
@@ -120,7 +119,7 @@ self.onmessage = async (event: MessageEvent<Request>) => {
       }
       cx /= n;
       cy /= n;
-      if (Math.hypot(cx - centre[0], cy - centre[1]) > radius) continue;
+      const near = Math.hypot(cx - centre[0], cy - centre[1]) <= radius;
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n;
         area += ring[i * 2] * ring[j * 2 + 1] - ring[j * 2] * ring[i * 2 + 1];
@@ -128,7 +127,6 @@ self.onmessage = async (event: MessageEvent<Request>) => {
       area = Math.abs(area) / 2;
       const h = heights[b] / 10;
       const seed = hash(b + 1);
-      built++;
       const shrink = (k: number) => ring.map((c, i) => (i % 2 ? cy + (c - cy) * k : cx + (c - cx) * k));
       if (h > 105 && area > 1300) {
         // Footprints are measured at street level; tall pre-war blocks step back as they rise.
@@ -138,6 +136,7 @@ self.onmessage = async (event: MessageEvent<Request>) => {
         prism(shrink(0.22), h * 0.94, h, seed, h);
       } else {
         prism(ring, 0, h, seed, h);
+        if (!near) continue;
         // Projecting cornice on low pre-war blocks.
         if (h > 9 && h < 45 && area < 1600 && hash(b + 31) < 0.7) {
           const k = 1 + 0.9 / Math.sqrt(area);
@@ -159,7 +158,6 @@ self.onmessage = async (event: MessageEvent<Request>) => {
       info: new Float32Array(info),
       index: new Uint32Array(idx),
       towers: new Float32Array(towers),
-      count: built,
     };
     self.postMessage(msg, [
       msg.position.buffer,

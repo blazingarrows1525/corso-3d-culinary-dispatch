@@ -232,7 +232,7 @@ export async function requireAuth(
     return {
       ok: false,
       response: Response.json(
-        { error: "Authentication required. Please sign in." },
+        { error: "Sign in first." },
         { status: 401 }
       ),
     };
@@ -246,13 +246,13 @@ export async function requireAuth(
       resourceId: new URL(request.url).pathname,
       ipAddress: ip,
       status: "denied",
-      detail: `Role '${ctx.user.role}' attempted restricted action.`,
+      detail: `A ${ctx.user.role.replace("_", " ")} account tried something it may not do`,
     });
     return {
       ok: false,
       response: Response.json(
         {
-          error: `Forbidden: requires role ${allowedRoles.join(" or ")}. Current role: ${ctx.user.role}.`,
+          error: "Your account cannot do this.",
         },
         { status: 403 }
       ),

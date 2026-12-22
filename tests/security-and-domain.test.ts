@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import { StreetRouter, toLocal, type Point, type StreetGraph } from "../src/lib/city/geo";
 import {
   checkRateLimit,
   computeEvidenceHash,
@@ -500,6 +502,31 @@ test("Model checks, sensible predictions, out-of-area block & SEO helper", async
   assert.equal(/real food deliveries/.test(aiMlReply.content), true);
 });
 
+test("Refreshing the menu text leaves prices, people and orders alone", async () => {
+  const { seedDatabase } = await import("../src/lib/seed");
+  await resetTestDatabase();
+  const db = await getDb();
+  const count = async (table: string) => Number((await db.get<{ c: number }>(`SELECT COUNT(*) AS c FROM ${table}`))!.c);
+  const before = await Promise.all(["users", "orders", "restaurants", "menu_items"].map(count));
+  const words = await db.all("SELECT id, description, price_cents FROM menu_items ORDER BY id");
+  await db.run("UPDATE menu_items SET description = 'old words', price_cents = price_cents + 100");
+  await db.run("UPDATE restaurants SET tagline = 'old words'");
+
+  await seedDatabase(db);
+  assert.ok(await db.get("SELECT id FROM restaurants WHERE tagline = 'old words'"), "an ordinary start never rewrites the menu");
+
+  await seedDatabase(db, { refreshCatalogue: true });
+  const after = await db.all("SELECT id, description, price_cents FROM menu_items ORDER BY id");
+  assert.deepEqual(after.map((r) => r.description), words.map((r) => r.description));
+  assert.deepEqual(after.map((r) => Number(r.price_cents)), words.map((r) => Number(r.price_cents) + 100), "prices are not text");
+  assert.equal(await db.get("SELECT id FROM restaurants WHERE tagline = 'old words'"), undefined);
+  assert.deepEqual(await Promise.all(["users", "orders", "restaurants", "menu_items"].map(count)), before);
+
+  const customer = await getDemoUser("customer@corso.delivery");
+  const promo = await generateAiConciergeReply(customer, "Any promo codes?", null);
+  assert.match(promo.attachments.find((a) => a.title === "CORSO3D")!.subtitle!, /\$15/, "The assistant quotes the rule checkout applies");
+});
+
 test("Expired demo sandboxes are purged with their orders and threads; fresh ones survive", async () => {
   const { purgeExpiredSandboxes } = await import("../src/lib/sandbox-cleanup");
   const db = await getDb();
@@ -558,4 +585,37 @@ test("Frontend telemetry buffer is admin-only to read and rejects oversized payl
     })
   );
   assert.equal(ok.status, 202);
+});
+
+test("A ride follows real streets from kerb to kerb and never cuts through a building", () => {
+  const graph = JSON.parse(fs.readFileSync("public/city/streets.json", "utf8")) as StreetGraph;
+  const router = new StreetRouter(graph);
+  const toStreet = (p: Point) => {
+    let nearest = Infinity;
+    for (let i = 0; i < graph.edges.length; i += 5) {
+      const [a, b] = [router.node(graph.edges[i]), router.node(graph.edges[i + 1])];
+      const [dx, dy] = [b.x - a.x, b.y - a.y];
+      const f = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+      nearest = Math.min(nearest, Math.hypot(a.x + dx * f - p.x, a.y + dy * f - p.y));
+    }
+    return nearest;
+  };
+  const door: [number, number] = [40.7223, -73.9987];
+  const kitchens: Array<[number, number]> = [[40.7252, -73.9978], [40.7391, -73.9896], [40.7425, -73.9882], [40.7536, -74.0014], door];
+  for (const kitchen of kitchens) {
+    const { points, along, lengthM, streets } = router.route(kitchen, door);
+    assert.ok(points.length >= 2 && Number.isFinite(lengthM) && lengthM >= 1);
+    for (let i = 0; i < points.length; i++) {
+      assert.ok(toStreet(points[i]) < 0.1, "every turn is on a street");
+      if (i) {
+        const middle = { x: (points[i].x + points[i - 1].x) / 2, y: (points[i].y + points[i - 1].y) / 2 };
+        assert.ok(toStreet(middle) < 0.1, "so is the way between two turns");
+        assert.ok(along[i] >= along[i - 1]);
+      }
+    }
+    const [a, b] = [toLocal(...kitchen), points[0]];
+    assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < 90, "it starts outside the kitchen");
+    const named = streets.reduce((sum, s) => sum + s.metres, 0);
+    assert.ok(named <= lengthM + 1, "street distances cannot add up to more than the ride");
+  }
 });
