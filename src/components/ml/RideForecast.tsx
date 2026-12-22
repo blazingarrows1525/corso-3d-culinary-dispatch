@@ -105,7 +105,6 @@ export function RideForecast({ initial }: { initial: MlInferenceResult }) {
           <PhotoLens
             className="absolute inset-0"
             photoUrl={RAMEN.src}
-            photoUrlLarge={RAMEN.large}
             mapUrl={RAMEN.map}
             label="Heat view of a bowl of ramen at the predicted temperature"
             serveC={answer.predictedArrivalTempC}

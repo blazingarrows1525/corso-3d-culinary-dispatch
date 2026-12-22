@@ -31,7 +31,6 @@ export function BoxTest() {
       <PhotoLens
         className="box-photo on-dark"
         photoUrl={`/food/${DISH}-960.webp`}
-        photoUrlLarge={`/food/${DISH}-1400.webp`}
         mapUrl={`/food/${DISH}-map.webp`}
         label="Heat view of a pizza, bag against box"
         serveC={bag}

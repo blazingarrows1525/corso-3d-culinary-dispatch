@@ -1,16 +1,18 @@
 import type { Metadata, Viewport } from "next";
 import { cookies, headers } from "next/headers";
-import { Archivo } from "next/font/google";
+import localFont from "next/font/local";
 import { AppShell } from "@/components/layout/AppShell";
 import { SESSION_COOKIE_NAME } from "@/lib/auth";
 import { buildMetadata, serializeJsonLd, websiteJsonLd } from "@/lib/seo";
 import "./globals.css";
 import "./experience.css";
 
-const archivo = Archivo({
+// Archivo for Latin text, cut down to the weights and widths used here: 57 KB instead of 90.
+const archivo = localFont({
+  src: "./fonts/archivo.woff2",
   variable: "--font-archivo",
-  subsets: ["latin"],
-  axes: ["wdth"],
+  weight: "400 750",
+  declarations: [{ prop: "font-stretch", value: "100% 125%" }],
   display: "swap",
   // Not preloaded: on slow mobile links the preload competed with the hero photograph.
   // Text paints immediately in the metric-matched fallback and swaps when this arrives.

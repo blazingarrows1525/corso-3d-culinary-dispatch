@@ -50,7 +50,8 @@ def maps(name, box, size, out, w, h):
 def save(im, name, widths, q=80):
     for w in widths:
         if w <= im.width * 1.05:
-            im.resize((w, round(im.height * w / im.width)), Image.LANCZOS).save(f"{OUT}/{name}-{w}.webp", quality=q, method=6)
+            # Phones with sharp screens load the 960 to 1200 sizes first. Shown at half size, tighter compression can't be seen.
+            im.resize((w, round(im.height * w / im.width)), Image.LANCZOS).save(f"{OUT}/{name}-{w}.webp", quality=min(q, 66) if 960 <= w <= 1200 else q, method=6)
 
 for f in sorted(glob.glob(f"{W}/src/*.jpg")):
     n = os.path.basename(f)[:-4]
@@ -76,5 +77,5 @@ if ONLY and "item-ramen-black" not in ONLY: sys.exit()
 n = "item-ramen-black"; im = Image.open(f"{W}/src/{n}.jpg").convert("RGB"); w, h = im.size
 wide = (0, 0, w, h); save(im, "hero-wide", (1200, 2000), 80); maps(n, wide, (768, round(768 * h / w)), f"{OUT}/hero-wide-map.webp", w, h)
 tw = round(h * 0.74); x = min(max(round(w * 0.47 - tw / 2), 0), w - tw); tall = (x, 0, x + tw, h)
-save(im.crop(tall), "hero-tall", (640, 960), 74); maps(n, tall, (512, round(512 * h / tw)), f"{OUT}/hero-tall-map.webp", w, h)
+save(im.crop(tall), "hero-tall", (640, 760, 960), 74); maps(n, tall, (512, round(512 * h / tw)), f"{OUT}/hero-tall-map.webp", w, h)
 print(len(os.listdir(OUT)), sum(os.path.getsize(f"{OUT}/{x}") for x in os.listdir(OUT)) // 1024, "KB")

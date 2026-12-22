@@ -40,7 +40,6 @@ function DishView({ dish, onClose }: { dish: MenuItem; onClose: () => void }) {
         <PhotoLens
           className="!absolute inset-0"
           photoUrl={photo.src}
-          photoUrlLarge={photo.large}
           mapUrl={photo.map}
           label={`Heat view of ${dish.name}`}
           serveC={onArrival}

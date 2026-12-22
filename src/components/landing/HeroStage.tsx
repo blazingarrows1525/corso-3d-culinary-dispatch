@@ -41,7 +41,6 @@ export function HeroStage({ dishName, serveC }: { dishName: string; serveC: numb
       <PhotoLens
         className="hero-photo"
         photoUrl={narrow ? "/food/hero-tall-960.webp" : "/food/hero-wide-1200.webp"}
-        photoUrlLarge={narrow ? undefined : "/food/hero-wide-2000.webp"}
         mapUrl={narrow ? "/food/hero-tall-map.webp" : "/food/hero-wide-map.webp"}
         label={`Heat view of ${dishName}`}
         serveC={serveC}
@@ -54,7 +53,7 @@ export function HeroStage({ dishName, serveC }: { dishName: string; serveC: numb
         onReading={onReading}
       >
         <picture>
-          <source media={NARROW} srcSet="/food/hero-tall-640.webp 640w, /food/hero-tall-960.webp 960w" sizes="100vw" />
+          <source media={NARROW} srcSet="/food/hero-tall-640.webp 640w, /food/hero-tall-760.webp 760w, /food/hero-tall-960.webp 960w" sizes="calc(100vw - 2.75rem)" />
           <img
             src="/food/hero-wide-1200.webp"
             srcSet="/food/hero-wide-1200.webp 1200w, /food/hero-wide-2000.webp 2000w"

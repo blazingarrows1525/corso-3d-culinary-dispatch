@@ -42,8 +42,8 @@ export default async function HomePage() {
     as: "image",
     fetchPriority: "high",
     media: "(max-width: 1023px)",
-    imageSrcSet: "/food/hero-tall-640.webp 640w, /food/hero-tall-960.webp 960w",
-    imageSizes: "100vw",
+    imageSrcSet: "/food/hero-tall-640.webp 640w, /food/hero-tall-760.webp 760w, /food/hero-tall-960.webp 960w",
+    imageSizes: "calc(100vw - 2.75rem)",
   });
 
   const hero = menuItems.find((d) => d.id === "item-ramen-black") ?? menuItems[0];

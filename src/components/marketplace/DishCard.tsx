@@ -41,7 +41,6 @@ export function DishCard({
         <PhotoLens
           className={`${aspect} w-full rounded-lg`}
           photoUrl={photo.src}
-          photoUrlLarge={photo.large}
           mapUrl={photo.map}
           label={`Heat view of ${dish.name}`}
           serveC={dish.targetTempC}
