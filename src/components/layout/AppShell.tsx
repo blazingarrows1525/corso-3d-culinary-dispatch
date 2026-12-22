@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import React from "react";
 import { CorsoProvider, useCorso } from "@/components/providers/CorsoProvider";
+import { Footer } from "./Footer";
 import { Navbar } from "./Navbar";
 
 const LazyObservabilityProvider = dynamic(
@@ -42,7 +43,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <LazyObservabilityProvider />
       <div className="flex min-h-screen flex-col">
         <Navbar />
-        <main className="flex-1">{children}</main>
+        <main id="main" className="flex-1">{children}</main>
+        <Footer />
         <ConditionalOverlays />
       </div>
     </CorsoProvider>

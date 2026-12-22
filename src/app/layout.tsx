@@ -1,25 +1,26 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
-import { Space_Grotesk } from "next/font/google";
+import { Archivo } from "next/font/google";
 import { AppShell } from "@/components/layout/AppShell";
 import { buildMetadata, serializeJsonLd, websiteJsonLd } from "@/lib/seo";
 import "./globals.css";
+import "./experience.css";
 
-const spaceGrotesk = Space_Grotesk({
-  variable: "--font-space-grotesk",
+const archivo = Archivo({
+  variable: "--font-archivo",
   subsets: ["latin"],
-  weight: ["400", "600"],
+  axes: ["wdth"],
   display: "swap",
-  // Not preloaded: on slow mobile links the preload competed with the render-blocking
-  // CSS. Text paints immediately in the fallback face and swaps when this arrives.
+  // Not preloaded: on slow mobile links the preload competed with the hero photograph.
+  // Text paints immediately in the metric-matched fallback and swaps when this arrives.
   preload: false,
 });
 
 export const metadata: Metadata = buildMetadata();
 
 export const viewport: Viewport = {
-  themeColor: "#08090c",
-  colorScheme: "dark",
+  themeColor: "#eef1f2",
+  colorScheme: "light",
 };
 
 export default async function RootLayout({
@@ -33,9 +34,9 @@ export default async function RootLayout({
   return (
     <html
       lang="en"
-      className={`${spaceGrotesk.variable} h-full antialiased dark`}
+      className={`${archivo.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-[#08090c] text-[#f5f1e8]">
+      <body className="min-h-full flex flex-col">
         <script
           type="application/ld+json"
           nonce={nonce}
