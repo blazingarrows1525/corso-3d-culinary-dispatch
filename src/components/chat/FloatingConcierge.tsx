@@ -20,10 +20,10 @@ export function FloatingConcierge() {
     openConcierge,
   } = useCorso();
 
-  const onDedicatedChatPage =
-    pathname === "/support" || pathname === "/agent-console";
+  // Two of these pages are the chat itself. On the landing page the button would sit on the story, and Help is in the menu.
+  const withoutButton = pathname === "/" || pathname === "/support" || pathname === "/agent-console";
 
-  if (onDedicatedChatPage && !conciergeOpen) {
+  if (withoutButton && !conciergeOpen) {
     return null;
   }
 
@@ -33,48 +33,27 @@ export function FloatingConcierge() {
         <button
           type="button"
           onClick={() => openConcierge("ai")}
-          aria-label="Open AI and Human Support Concierge"
-          className="fixed bottom-4 right-4 z-40 inline-flex items-center gap-2 rounded-full sm:rounded-2xl border border-[#ff6b2c]/45 bg-[#12151e] p-3.5 sm:px-4 sm:py-3 text-xs font-semibold text-[#f5f1e8] shadow-2xl ember-glow hover:bg-[#1a1f2c] transition min-h-[48px] min-w-[48px] cursor-pointer"
+          className="btn btn-ink fixed bottom-4 right-4 z-30 shadow-lg max-sm:w-12 max-sm:px-0!"
         >
-          <span className="inline-flex rounded-full h-2.5 w-2.5 bg-[#22d3a6]" />
-          <MessageSquare className="h-4 w-4 text-[#ff6b2c]" />
-          <span className="hidden sm:inline">AI & Human Chat</span>
+          <MessageSquare className="h-[18px] w-[18px]" aria-hidden="true" />
+          <span className="max-sm:sr-only">Help</span>
         </button>
       )}
 
       {conciergeOpen && (
         <div
-          className="fixed bottom-4 right-4 z-50 flex h-[600px] max-h-[85vh] w-[calc(100vw-2rem)] sm:w-[410px] flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#0c0e14] shadow-2xl"
+          className="fixed bottom-3 right-3 z-50 flex h-[640px] max-h-[88dvh] w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl border border-line-strong bg-card shadow-2xl sm:w-[420px]"
           role="dialog"
-          aria-label="CORSO AI and Human Concierge"
+          aria-label="Help chat"
         >
-          <div className="flex items-center justify-between border-b border-white/10 bg-[#12151f] px-4 py-3">
-            <div>
-              <div className="font-display text-sm font-semibold text-[#f5f1e8]">
-                CORSO Dual Concierge
-              </div>
-              <div className="font-mono-tech text-[10px] text-[#22d3a6] uppercase tracking-wider">
-                AI Assistant + Human Support Desk
-              </div>
-            </div>
-            <div className="flex items-center gap-1">
-              <Link
-                href="/support"
-                onClick={() => setConciergeOpen(false)}
-                title="Open full support workspace"
-                className="rounded-lg p-2 text-[#b7b3a8] hover:text-white hover:bg-white/10"
-              >
-                <Maximize2 className="h-4 w-4" />
-              </Link>
-              <button
-                type="button"
-                onClick={() => setConciergeOpen(false)}
-                aria-label="Close concierge"
-                className="rounded-lg p-2 text-[#b7b3a8] hover:text-white hover:bg-white/10 cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+          <div className="flex items-center gap-1 bg-ink py-1.5 pl-4 pr-1.5 text-white">
+            <strong className="flex-1 text-lg">Help</strong>
+            <Link href="/support" onClick={() => setConciergeOpen(false)} aria-label="Open the help page" className="grid h-11 w-11 place-items-center rounded-lg hover:bg-white/15">
+              <Maximize2 className="h-[18px] w-[18px]" aria-hidden="true" />
+            </Link>
+            <button type="button" onClick={() => setConciergeOpen(false)} aria-label="Close help" className="grid h-11 w-11 cursor-pointer place-items-center rounded-lg hover:bg-white/15">
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
           </div>
 
           <div className="flex-1 min-h-0">

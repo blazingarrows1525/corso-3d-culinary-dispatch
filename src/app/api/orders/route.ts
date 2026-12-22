@@ -45,7 +45,7 @@ export async function POST(request: Request) {
   const rl = await checkSharedRateLimit(`order-create:${auth.user.id}`, 12, 60_000);
   if (!rl.allowed) {
     return Response.json(
-      { error: "Order rate limit reached. Please wait a moment." },
+      { error: "That was a lot of orders at once. Try again in a minute." },
       { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
     );
   }
@@ -60,7 +60,7 @@ export async function POST(request: Request) {
   const parsed = CheckoutSchema.safeParse(body);
   if (!parsed.success) {
     return Response.json(
-      { error: "Validation failed", issues: parsed.error.issues },
+      { error: "Check the delivery address and card number, then try again.", issues: parsed.error.issues },
       { status: 422 }
     );
   }
@@ -71,7 +71,7 @@ export async function POST(request: Request) {
     if (rawDigits.length > 0) {
       if (!luhnCheck(rawDigits)) {
         return Response.json(
-          { error: "Card number failed Luhn checksum validation." },
+          { error: "That card number has a mistake in it." },
           { status: 422 }
         );
       }
@@ -117,14 +117,14 @@ export async function POST(request: Request) {
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Order failed";
     if (msg === "RESTAURANT_NOT_FOUND") {
-      return Response.json({ error: "Selected restaurant is unavailable" }, { status: 404 });
+      return Response.json({ error: "This kitchen is not taking orders." }, { status: 404 });
     }
     if (msg.startsWith("MENU_ITEM_INVALID")) {
-      return Response.json({ error: "One or more menu items belong to a different kitchen or are unavailable" }, { status: 422 });
+      return Response.json({ error: "Something in your bag is no longer on this menu." }, { status: 422 });
     }
     if (msg === "IDEMPOTENCY_CONFLICT") {
-      return Response.json({ error: "Idempotency key conflict" }, { status: 409 });
+      return Response.json({ error: "This order was already placed." }, { status: 409 });
     }
-    return Response.json({ error: "Failed to place order" }, { status: 500 });
+    return Response.json({ error: "The order did not go through. Nothing was charged." }, { status: 500 });
   }
 }

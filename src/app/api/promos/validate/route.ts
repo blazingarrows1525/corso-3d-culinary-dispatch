@@ -13,7 +13,7 @@ export async function POST(request: Request) {
   const rl = await checkSharedRateLimit(`promo:${getClientIp(request)}`, 20, 10 * 60_000);
   if (!rl.allowed) {
     return Response.json(
-      { valid: false, error: "Too many promo attempts. Try again later." },
+      { valid: false, error: "Too many codes tried. Wait a few minutes." },
       { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
     );
   }
@@ -30,13 +30,13 @@ export async function POST(request: Request) {
 
   const promo = await getPromoByCode(parsed.data.code);
   if (!promo) {
-    return Response.json({ valid: false, error: "Promo code not found or expired." }, { status: 404 });
+    return Response.json({ valid: false, error: "That code does not exist or has run out." }, { status: 404 });
   }
   if (parsed.data.subtotalCents < promo.minSubtotalCents) {
     return Response.json(
       {
         valid: false,
-        error: `Minimum subtotal of $${(promo.minSubtotalCents / 100).toFixed(2)} required for ${promo.code}.`,
+        error: `${promo.code} needs an order of at least $${(promo.minSubtotalCents / 100).toFixed(2)}.`,
       },
       { status: 422 }
     );

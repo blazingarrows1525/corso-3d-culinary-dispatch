@@ -56,60 +56,48 @@ export function reportClientError(error: unknown, source = "boundary"): void {
   });
 }
 
+/** Measures paint and layout stability, and reports each once, when the visitor leaves or hides the page. */
 export function observeWebVitals(): () => void {
   if (typeof window === "undefined" || typeof PerformanceObserver === "undefined") {
     return () => {};
   }
 
   const observers: PerformanceObserver[] = [];
+  let lcpMs: number | null = null;
+  let cls: number | null = null;
 
-  try {
-    const lcpObs = new PerformanceObserver((list) => {
-      const entries = list.getEntries();
-      const last = entries[entries.length - 1];
-      if (last) {
-        track(ANALYTICS_EVENTS.WEB_VITAL_REPORTED, {
-          metric: "LCP",
-          valueMs: Math.round(last.startTime),
-        });
-      }
-    });
-    lcpObs.observe({ type: "largest-contentful-paint", buffered: true });
-    observers.push(lcpObs);
-  } catch {
-    // Unsupported metric entry type
-  }
-
-  try {
-    let clsValue = 0;
-    const clsObs = new PerformanceObserver((list) => {
-      for (const entry of list.getEntries()) {
-        const shift = entry as PerformanceEntry & {
-          value?: number;
-          hadRecentInput?: boolean;
-        };
-        if (!shift.hadRecentInput && typeof shift.value === "number") {
-          clsValue += shift.value;
-        }
-      }
-      track(ANALYTICS_EVENTS.WEB_VITAL_REPORTED, {
-        metric: "CLS",
-        value: Number(clsValue.toFixed(4)),
-      });
-    });
-    clsObs.observe({ type: "layout-shift", buffered: true });
-    observers.push(clsObs);
-  } catch {
-    // Unsupported metric entry type
-  }
-
-  return () => {
-    observers.forEach((o) => {
-      try {
-        o.disconnect();
-      } catch {
-        // ignore
-      }
-    });
+  const observe = (type: string, onEntry: (entry: PerformanceEntry) => void) => {
+    try {
+      const observer = new PerformanceObserver((list) => list.getEntries().forEach(onEntry));
+      observer.observe({ type, buffered: true });
+      observers.push(observer);
+      return true;
+    } catch {
+      return false; // this browser doesn't measure it
+    }
   };
+  observe("largest-contentful-paint", (entry) => {
+    lcpMs = Math.round(entry.startTime);
+  });
+  if (
+    observe("layout-shift", (entry) => {
+      const shift = entry as PerformanceEntry & { value: number; hadRecentInput: boolean };
+      if (!shift.hadRecentInput) cls = (cls ?? 0) + shift.value;
+    })
+  ) {
+    cls = 0;
+  }
+
+  const stop = () => {
+    observers.forEach((o) => o.disconnect());
+    document.removeEventListener("visibilitychange", report);
+  };
+  function report() {
+    if (document.visibilityState !== "hidden") return;
+    stop();
+    if (lcpMs !== null) track(ANALYTICS_EVENTS.WEB_VITAL_REPORTED, { metric: "LCP", valueMs: lcpMs });
+    if (cls !== null) track(ANALYTICS_EVENTS.WEB_VITAL_REPORTED, { metric: "CLS", value: Number(cls.toFixed(4)) });
+  }
+  document.addEventListener("visibilitychange", report);
+  return stop;
 }

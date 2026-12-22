@@ -1,6 +1,6 @@
 # ADR 004: Poster-First 3D GLTF Pipeline, Single WebGL Slot & Geographic Ops
 
-- **Status:** Accepted (Phase 4)
+- **Status:** Replaced by [ADR 005](./005-photographs-scans-and-a-real-city.md) in December 2026. The files below no longer exist.
 - **Files:** [`scripts/build-food-glb.mjs`](../../scripts/build-food-glb.mjs), [`src/components/three/webgl-utils.ts`](../../src/components/three/webgl-utils.ts), [`src/components/three/DishShowcase3D.tsx`](../../src/components/three/DishShowcase3D.tsx), [`src/components/three/LandingHeroScene3D.tsx`](../../src/components/three/LandingHeroScene3D.tsx), [`src/components/three/OrderEvidence3D.tsx`](../../src/components/three/OrderEvidence3D.tsx), [`src/components/three/SpatialOpsScene3D.tsx`](../../src/components/three/SpatialOpsScene3D.tsx), [`src/components/landing/LandingIslands.tsx`](../../src/components/landing/LandingIslands.tsx), [`src/app/page.tsx`](../../src/app/page.tsx)
 
 ## Context

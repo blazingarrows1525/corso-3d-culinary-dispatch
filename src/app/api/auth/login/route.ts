@@ -28,7 +28,7 @@ export async function POST(request: Request) {
   const parsed = LoginSchema.safeParse(body);
   if (!parsed.success) {
     return Response.json(
-      { error: "Invalid email or password format", issues: parsed.error.issues },
+      { error: "Enter your email and password.", issues: parsed.error.issues },
       { status: 422 }
     );
   }
@@ -44,10 +44,10 @@ export async function POST(request: Request) {
       resourceId: email,
       ipAddress: ip,
       status: "denied",
-      detail: `Rate limit exceeded on login for ${email}`,
+      detail: `Too many sign-in tries for ${email}`,
     });
     return Response.json(
-      { error: "Too many login attempts. Please try again shortly." },
+      { error: "Too many tries. Wait a few minutes, then try again." },
       { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
     );
   }
@@ -62,9 +62,9 @@ export async function POST(request: Request) {
       resourceId: email,
       ipAddress: ip,
       status: "denied",
-      detail: "Invalid credentials supplied",
+      detail: "Wrong email or password",
     });
-    return Response.json({ error: "Invalid email or password" }, { status: 401 });
+    return Response.json({ error: "That email and password do not match." }, { status: 401 });
   }
 
   const user = mapUserRow(row);
@@ -77,7 +77,7 @@ export async function POST(request: Request) {
     resourceId: user.id,
     ipAddress: ip,
     status: "success",
-    detail: `Signed in as ${user.role}`,
+    detail: `Signed in as ${user.role.replace("_", " ")}`,
   });
 
   const res = NextResponse.json({ user });

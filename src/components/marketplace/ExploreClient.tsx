@@ -1,354 +1,146 @@
 "use client";
 
 import Link from "next/link";
+import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
-import {
-  ArrowRight,
-  Box,
-  Plus,
-  Search,
-  Sparkles,
-  Star,
-  Thermometer,
-} from "lucide-react";
-import { useCorso } from "@/components/providers/CorsoProvider";
+import { DishCard } from "@/components/marketplace/DishCard";
 import type { MenuItem, Model3DType, Restaurant } from "@/lib/types";
 
-interface ExploreClientProps {
-  restaurants: Restaurant[];
-  menuItems: MenuItem[];
-}
-
-const MODEL_FILTERS: Array<{ id: "all" | Model3DType; label: string }> = [
-  { id: "all", label: "All 3D Models" },
+const KINDS: Array<{ id: "all" | Model3DType; label: string }> = [
+  { id: "all", label: "Everything" },
   { id: "ramen", label: "Ramen" },
   { id: "pizza", label: "Pizza" },
   { id: "burger", label: "Burgers" },
   { id: "sushi", label: "Sushi" },
   { id: "bowl", label: "Bowls" },
   { id: "dessert", label: "Desserts" },
-  { id: "beverage", label: "Elixirs" },
+  { id: "beverage", label: "Drinks" },
 ];
+const DIETS = [
+  ["All", "Any diet"],
+  ["Vegan", "Vegan"],
+  ["High Protein", "High protein"],
+  ["Spicy", "Spicy"],
+  ["Gluten-Free", "Gluten free"],
+] as const;
+const FIRST = 9;
 
-const DIETARY_CHIPS = ["All", "Vegan", "High Protein", "Spicy", "Gluten-Free", "Cold-Chain"];
-
-function DishPosterArt({
-  name,
-  modelType,
-  targetTempC,
-}: {
-  name: string;
-  modelType: Model3DType;
-  targetTempC: number;
-}) {
-  const hot = targetTempC >= 30;
-  return (
-    <div className="relative h-44 w-full overflow-hidden rounded-xl border border-white/10 bg-[#0b0e16]">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={`/posters/${modelType}.webp`}
-        alt={`${name} studio 3D specimen render`}
-        width={800}
-        height={600}
-        loading="lazy"
-        decoding="async"
-        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-      />
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#08090c]/85 via-transparent to-[#08090c]/30" />
-      <div className="pointer-events-none absolute top-2.5 left-3 right-3 flex items-center justify-between gap-2 font-mono-tech text-[10px] uppercase tracking-wider">
-        <span className="rounded-md bg-[#08090c]/80 border border-white/10 px-2 py-0.5 text-[#f5f1e8]">
-          {modelType} 3D
-        </span>
-        <span
-          className={`rounded-md bg-[#08090c]/80 border px-2 py-0.5 ${
-            hot
-              ? "border-[#ff6b2c]/35 text-[#ff6b2c]"
-              : "border-[#38bdf8]/35 text-[#38bdf8]"
-          }`}
-        >
-          {hot ? `HOT ${targetTempC}°C` : `CRYO ${targetTempC}°C`}
-        </span>
-      </div>
-    </div>
-  );
-}
-
-export function ExploreClient({ restaurants, menuItems }: ExploreClientProps) {
-  const { setInspectedDish, addToCart, setCartOpen } = useCorso();
+export function ExploreClient({ restaurants, menuItems }: { restaurants: Restaurant[]; menuItems: MenuItem[] }) {
   const [search, setSearch] = useState("");
-  const [selectedModel, setSelectedModel] = useState<"all" | Model3DType>("all");
-  const [selectedDietary, setSelectedDietary] = useState("All");
-  const [selectedRestId, setSelectedRestId] = useState<string>("all");
-  const [showAllDishes, setShowAllDishes] = useState(false);
+  const [kind, setKind] = useState<"all" | Model3DType>("all");
+  const [diet, setDiet] = useState<string>("All");
+  const [kitchen, setKitchen] = useState("all");
+  const [showAll, setShowAll] = useState(false);
+  const q = search.trim().toLowerCase();
+  const filtered = q !== "" || kind !== "all" || diet !== "All" || kitchen !== "all";
 
-  const isFiltered =
-    search.trim().length > 0 ||
-    selectedModel !== "all" ||
-    selectedDietary !== "All" ||
-    selectedRestId !== "all";
-
-  const filteredItems = useMemo(() => {
-    return menuItems.filter((item) => {
-      if (selectedRestId !== "all" && item.restaurantId !== selectedRestId) {
-        return false;
-      }
-      if (selectedModel !== "all" && item.model3dType !== selectedModel) {
-        return false;
-      }
-      if (
-        selectedDietary !== "All" &&
-        !item.dietaryTags.some((t) =>
-          t.toLowerCase().includes(selectedDietary.toLowerCase())
-        )
-      ) {
-        return false;
-      }
-      if (search.trim()) {
-        const q = search.toLowerCase();
-        return (
-          item.name.toLowerCase().includes(q) ||
-          item.description.toLowerCase().includes(q) ||
-          (item.restaurantName || "").toLowerCase().includes(q)
-        );
-      }
-      return true;
-    });
-  }, [menuItems, search, selectedModel, selectedDietary, selectedRestId]);
-
-  const handleQuickAdd = (item: MenuItem) => {
-    const res = addToCart(item, 1, [], "", false);
-    if (!res.ok) {
-      setInspectedDish(item);
-    } else {
-      setCartOpen(true);
-    }
-  };
+  const items = useMemo(
+    () =>
+      menuItems.filter(
+        (d) =>
+          (kitchen === "all" || d.restaurantId === kitchen) &&
+          (kind === "all" || d.model3dType === kind) &&
+          (diet === "All" || d.dietaryTags.some((t) => t.toLowerCase().includes(diet.toLowerCase()))) &&
+          (q === "" || [d.name, d.description, d.restaurantName ?? ""].some((t) => t.toLowerCase().includes(q)))
+      ),
+    [menuItems, q, kind, diet, kitchen]
+  );
+  const shown = filtered || showAll ? items : items.slice(0, FIRST);
+  const chosen = restaurants.find((r) => r.id === kitchen);
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 space-y-10">
-      {/* Header & Search */}
-      <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <span className="font-mono-tech text-[11px] uppercase tracking-[0.22em] text-[#ff6b2c]">
-            3D Interactive Culinary Catalog
-          </span>
-          <h1 className="mt-1 font-display text-3xl sm:text-4xl font-semibold text-[#f5f1e8]">
-            Explore Kitchens & Inspect Every Dish in 3D
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm text-[#b7b3a8]">
-            Click <strong>Inspect 3D</strong> on any item to orbit its sculpted
-            layers, view thermal delivery lock targets, check allergens, and
-            customize modifiers.
-          </p>
-        </div>
-
-        <div className="relative w-full lg:w-80">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#b0aca0]" />
+    <div className="wrap pb-24 pt-10 lg:pt-16">
+      <div className="grid gap-6 lg:grid-cols-[1fr_minmax(280px,380px)] lg:items-end">
+        <h1 className="title-xl">Menu</h1>
+        <label className="relative block">
+          <span className="sr-only">Search dishes and kitchens</span>
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-ink-3" aria-hidden="true" />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search ramen, wagyu, matcha..."
-            aria-label="Search dishes and kitchens"
-            className="w-full rounded-xl border border-white/15 bg-[#11131a] pl-10 pr-4 py-3 text-sm text-[#f5f1e8] placeholder:text-[#b0aca0] focus:border-[#ff6b2c] focus:outline-none min-h-[44px]"
+            placeholder="Ramen, wagyu, pistachio"
+            className="min-h-13 w-full rounded-lg border border-line-strong bg-card pl-11 pr-4 placeholder:text-ink-3"
           />
-        </div>
+        </label>
       </div>
 
-      {/* Restaurants Strip */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        {restaurants.map((r) => {
-          const active = selectedRestId === r.id;
-          return (
-            <div
-              key={r.id}
-              className={`rounded-2xl border p-4 transition flex flex-col justify-between space-y-3 ${
-                active
-                  ? "border-[#ff6b2c] bg-[#ff6b2c]/12"
-                  : "border-white/10 bg-[#11131a] hover:border-white/25"
-              }`}
+      <div className="sticky top-16 z-20 -mx-[var(--gutter)] mt-8 border-y border-line bg-paper px-[var(--gutter)]">
+        <div className="flex items-center gap-5 overflow-x-auto [scrollbar-width:none]" role="group" aria-label="Kind of food">
+          {KINDS.map((k) => (
+            <button
+              key={k.id}
+              type="button"
+              aria-pressed={kind === k.id}
+              onClick={() => setKind(k.id)}
+              className="min-h-14 shrink-0 cursor-pointer border-b-3 border-transparent text-ink-2 hover:text-ink aria-pressed:border-ink aria-pressed:font-semibold aria-pressed:text-ink"
             >
-              <div>
-                <div className="flex items-center justify-between text-[11px] font-mono-tech">
-                  <span className="inline-flex items-center gap-1.5 text-[#f5f1e8]">
-                    <span
-                      className="h-1.5 w-1.5 rounded-full"
-                      style={{ backgroundColor: r.accentColor }}
-                    />
-                    {r.district}
-                  </span>
-                  <span className="inline-flex items-center gap-0.5 text-[#f5b942]">
-                    <Star className="h-3 w-3 fill-[#f5b942]" />
-                    {r.rating}
-                  </span>
-                </div>
-                <h2 className="mt-1.5 font-display text-base font-semibold text-[#f5f1e8]">
+              {k.label}
+            </button>
+          ))}
+          <span className="ml-auto flex shrink-0 gap-3 py-2 pl-4">
+            <select aria-label="Diet" value={diet} onChange={(e) => setDiet(e.target.value)} className="min-h-11 cursor-pointer rounded-lg border border-line-strong bg-card px-3">
+              {DIETS.map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                </option>
+              ))}
+            </select>
+            <select aria-label="Kitchen" value={kitchen} onChange={(e) => setKitchen(e.target.value)} className="min-h-11 cursor-pointer rounded-lg border border-line-strong bg-card px-3">
+              <option value="all">Every kitchen</option>
+              {restaurants.map((r) => (
+                <option key={r.id} value={r.id}>
                   {r.name}
-                </h2>
-                <p className="mt-0.5 text-[11px] text-[#b7b3a8]">{r.cuisine}</p>
-              </div>
-              <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSelectedRestId((prev) => (prev === r.id ? "all" : r.id))
-                  }
-                  className="text-[11px] font-mono-tech font-semibold text-[#22d3a6] hover:underline cursor-pointer"
-                >
-                  {active ? "Show All" : "Filter Menu"}
-                </button>
-                <Link
-                  href={`/restaurants/${r.slug}`}
-                  prefetch={false}
-                  className="inline-flex items-center gap-1 text-[11px] text-[#f5f1e8] hover:text-[#ff6b2c]"
-                >
-                  <span>Store</span>
-                  <ArrowRight className="h-3 w-3" />
-                </Link>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Filters */}
-      <div className="space-y-3">
-        <div className="flex flex-wrap gap-2">
-          {MODEL_FILTERS.map((mf) => (
-            <button
-              key={mf.id}
-              type="button"
-              onClick={() => setSelectedModel(mf.id)}
-              className={`rounded-xl border px-3.5 py-2 text-xs font-medium transition min-h-[40px] cursor-pointer ${
-                selectedModel === mf.id
-                  ? "border-[#ff6b2c] bg-[#ff6b2c] text-[#08090c]"
-                  : "border-white/12 bg-white/4 text-[#b7b3a8] hover:text-white"
-              }`}
-            >
-              {mf.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono-tech text-[10px] uppercase tracking-wider text-[#b0aca0] mr-1">
-            Dietary:
+                </option>
+              ))}
+            </select>
           </span>
-          {DIETARY_CHIPS.map((tag) => (
-            <button
-              key={tag}
-              type="button"
-              onClick={() => setSelectedDietary(tag)}
-              className={`min-h-[34px] rounded-full border px-3.5 py-1.5 text-xs transition cursor-pointer ${
-                selectedDietary === tag
-                  ? "border-[#22d3a6] bg-[#22d3a6]/15 text-[#22d3a6]"
-                  : "border-white/10 bg-white/3 text-[#b7b3a8] hover:text-white"
-              }`}
-            >
-              {tag}
-            </button>
-          ))}
         </div>
       </div>
 
-      {/* Menu Grid */}
-      {filteredItems.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-white/15 p-12 text-center text-sm text-[#b7b3a8]">
-          No dishes match those filters. Try clearing search or selecting All 3D Models.
+      <p className="py-6 text-ink-2" aria-live="polite">
+        {items.length} {items.length === 1 ? "dish" : "dishes"}
+        {chosen && (
+          <>
+            {" "}
+            from{" "}
+            <Link href={`/restaurants/${chosen.slug}`} prefetch={false} className="link font-semibold text-ink">
+              {chosen.name}
+            </Link>
+          </>
+        )}
+        .<span className="pointer-coarse:hidden"> Point at a photo to see its heat.</span>
+      </p>
+
+      {items.length === 0 ? (
+        <div className="space-y-5 border-t border-line py-16">
+          <p className="title-md">Nothing matches that</p>
+          <button
+            type="button"
+            className="btn btn-line"
+            onClick={() => {
+              setSearch("");
+              setKind("all");
+              setDiet("All");
+              setKitchen("all");
+            }}
+          >
+            Clear filters
+          </button>
         </div>
       ) : (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {(isFiltered || showAllDishes
-              ? filteredItems
-              : filteredItems.slice(0, 6)
-            ).map((item) => (
-              <div
-                key={item.id}
-                className="group min-w-0 flex flex-col justify-between rounded-2xl border border-white/10 bg-[#11131a] p-5 hover:border-white/25 transition space-y-4"
-              >
-                <div className="min-w-0 space-y-2.5">
-                  <DishPosterArt
-                    name={item.name}
-                    modelType={item.model3dType}
-                    targetTempC={item.targetTempC}
-                  />
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono-tech text-[10px] uppercase tracking-wider text-[#22d3a6]">
-                      {item.restaurantName}
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-black/40 px-2 py-0.5 font-mono-tech text-[10px] text-[#ff6b2c]">
-                      <Thermometer className="h-3 w-3" />
-                      {item.targetTempC}°C
-                    </span>
-                  </div>
-
-                  <h3 className="font-display text-xl font-semibold text-[#f5f1e8]">
-                    {item.name}
-                  </h3>
-
-                  <p className="text-xs leading-relaxed text-[#b7b3a8] line-clamp-3">
-                    {item.description}
-                  </p>
-
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    <span className="inline-flex items-center gap-1 rounded-md bg-[#ff6b2c]/12 px-2 py-0.5 font-mono-tech text-[10px] text-[#ff6b2c]">
-                      <Box className="h-3 w-3" />
-                      {item.model3dType.toUpperCase()} 3D
-                    </span>
-                    {item.dietaryTags.slice(0, 2).map((tag) => (
-                      <span
-                        key={tag}
-                        className="rounded-md border border-white/10 bg-white/4 px-2 py-0.5 text-[10px] text-[#b7b3a8]"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                    <span className="rounded-md border border-white/10 bg-white/4 px-2 py-0.5 font-mono-tech text-[10px] text-[#b7b3a8]">
-                      {item.calories} kcal • {item.proteinG}g P
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-3 border-t border-white/10">
-                  <span className="font-mono-tech text-base font-bold text-[#f5f1e8]">
-                    ${(item.priceCents / 100).toFixed(2)}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setInspectedDish(item)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#22d3a6]/40 bg-[#22d3a6]/10 px-3 py-2 text-xs font-medium text-[#22d3a6] hover:bg-[#22d3a6]/20 min-h-[40px] cursor-pointer"
-                    >
-                      <Sparkles className="h-3.5 w-3.5" />
-                      <span>Inspect 3D</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleQuickAdd(item)}
-                      className="inline-flex items-center gap-1 rounded-xl bg-[#ff6b2c] px-3.5 py-2 text-xs font-semibold text-[#08090c] hover:bg-[#ff7f47] min-h-[40px] cursor-pointer"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>Add</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
+        <>
+          <div className="grid gap-x-6 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
+            {shown.map((d, i) => (
+              <DishCard key={d.id} dish={d} priority={i === 0} headingLevel="h2" />
             ))}
           </div>
-
-          {!isFiltered && !showAllDishes && filteredItems.length > 6 && (
-            <div className="flex justify-center pt-2">
-              <button
-                type="button"
-                onClick={() => setShowAllDishes(true)}
-                className="min-h-[44px] rounded-xl border border-white/15 bg-white/6 px-6 py-2.5 text-sm font-medium text-[#f5f1e8] hover:bg-white/12 cursor-pointer"
-              >
-                Show All {filteredItems.length} 3D Dishes ({filteredItems.length - 6} more)
-              </button>
-            </div>
+          {!filtered && !showAll && items.length > FIRST && (
+            <button type="button" onClick={() => setShowAll(true)} className="btn btn-line mt-14 w-full">
+              Show the other {items.length - FIRST} dishes
+            </button>
           )}
-        </div>
+        </>
       )}
     </div>
   );

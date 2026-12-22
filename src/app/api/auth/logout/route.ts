@@ -21,7 +21,7 @@ export async function POST(request: NextRequest) {
       resourceId: ctx.sessionId,
       ipAddress: getClientIp(request),
       status: "success",
-      detail: "User signed out and session revoked",
+      detail: "Signed out on this device",
     });
   }
 

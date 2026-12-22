@@ -1,25 +1,29 @@
 import type { Metadata, Viewport } from "next";
-import { headers } from "next/headers";
-import { Space_Grotesk } from "next/font/google";
+import { cookies, headers } from "next/headers";
+import localFont from "next/font/local";
 import { AppShell } from "@/components/layout/AppShell";
+import { SESSION_COOKIE_NAME } from "@/lib/auth";
 import { buildMetadata, serializeJsonLd, websiteJsonLd } from "@/lib/seo";
 import "./globals.css";
+import "./experience.css";
 
-const spaceGrotesk = Space_Grotesk({
-  variable: "--font-space-grotesk",
-  subsets: ["latin"],
-  weight: ["400", "600"],
+// Archivo for Latin text, cut down to the weights and widths used here: 57 KB instead of 90.
+const archivo = localFont({
+  src: "./fonts/archivo.woff2",
+  variable: "--font-archivo",
+  weight: "400 750",
+  declarations: [{ prop: "font-stretch", value: "100% 125%" }],
   display: "swap",
-  // Not preloaded: on slow mobile links the preload competed with the render-blocking
-  // CSS. Text paints immediately in the fallback face and swaps when this arrives.
+  // Not preloaded: on slow mobile links the preload competed with the hero photograph.
+  // Text paints immediately in the metric-matched fallback and swaps when this arrives.
   preload: false,
 });
 
 export const metadata: Metadata = buildMetadata();
 
 export const viewport: Viewport = {
-  themeColor: "#08090c",
-  colorScheme: "dark",
+  themeColor: "#eef1f2",
+  colorScheme: "light",
 };
 
 export default async function RootLayout({
@@ -29,19 +33,21 @@ export default async function RootLayout({
 }>) {
   const hdrs = await headers();
   const nonce = hdrs.get("x-nonce") ?? undefined;
+  // Without this cookie nobody is signed in, so pages can say so at once instead of asking the server first.
+  const maybeSignedIn = (await cookies()).has(SESSION_COOKIE_NAME);
 
   return (
     <html
       lang="en"
-      className={`${spaceGrotesk.variable} h-full antialiased dark`}
+      className={`${archivo.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-[#08090c] text-[#f5f1e8]">
+      <body className="min-h-full flex flex-col">
         <script
           type="application/ld+json"
           nonce={nonce}
           dangerouslySetInnerHTML={{ __html: serializeJsonLd(websiteJsonLd()) }}
         />
-        <AppShell>{children}</AppShell>
+        <AppShell maybeSignedIn={maybeSignedIn}>{children}</AppShell>
       </body>
     </html>
   );

@@ -21,7 +21,7 @@ export async function GET() {
     .map(
       (r) => `
     <item>
-      <title>${escapeXml(`${r.name} — ${r.cuisine}`)}</title>
+      <title>${escapeXml(`${r.name}: ${r.cuisine}`)}</title>
       <link>${escapeXml(canonicalUrl(`/restaurants/${r.slug}`))}</link>
       <guid isPermaLink="true">${escapeXml(canonicalUrl(`/restaurants/${r.slug}`))}</guid>
       <pubDate>${now}</pubDate>
@@ -33,7 +33,7 @@ export async function GET() {
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
-    <title>${escapeXml(`${SITE_NAME} 3D Culinary Dispatch`)}</title>
+    <title>${escapeXml(`${SITE_NAME} kitchens`)}</title>
     <link>${escapeXml(SITE_URL)}</link>
     <description>${escapeXml(DEFAULT_DESCRIPTION)}</description>
     <language>en-us</language>

@@ -1,38 +1,15 @@
 "use client";
 
+import { Eye, EyeOff } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import {
-  Eye,
-  EyeOff,
-  KeyRound,
-  Loader2,
-  ShieldCheck,
-  Truck,
-  User,
-} from "lucide-react";
 import { useCorso } from "@/components/providers/CorsoProvider";
 
-const SANDBOX_DEMO_ROLES = [
-  {
-    role: "customer" as const,
-    label: "Sandbox Customer",
-    name: "Isolated Visitor Session",
-    desc: "Browse 3D menus, test encrypted checkout, track your isolated sandbox order & test AI/Human chat.",
-    redirect: "/orders",
-    icon: User,
-    color: "#ff6b2c",
-  },
-  {
-    role: "courier" as const,
-    label: "Sandbox Courier",
-    name: "Isolated Dispatch Simulator",
-    desc: "Manage pickup, live transit telemetry, mandatory 6-digit OTP verification & LiDAR PoD in your visitor sandbox.",
-    redirect: "/ops",
-    icon: Truck,
-    color: "#22d3a6",
-  },
-];
+const DEMOS = [
+  { role: "customer", redirect: "/orders", name: "As a customer", note: "Order dinner, follow it across the city, sign for it." },
+  { role: "courier", redirect: "/ops", name: "As a rider", note: "Pick up a sealed box, ride it over, ask for the code." },
+] as const;
+const FIELD = "min-h-12 w-full rounded-lg border border-line-strong bg-card px-3.5 placeholder:text-ink-3";
 
 export default function AuthPage() {
   const router = useRouter();
@@ -70,7 +47,7 @@ export default function AuthPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Authentication failed");
+        setError(data.error || "That did not work. Check your email and password.");
       } else {
         await refreshUser();
         const role = data.user?.role;
@@ -98,7 +75,7 @@ export default function AuthPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Demo sandbox login failed");
+        setError(data.error || "The demo account could not be opened. Try again in a moment.");
       } else {
         await refreshUser();
         router.push(redirectPath);
@@ -108,265 +85,106 @@ export default function AuthPage() {
     }
   };
 
+  const register = mode === "register";
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
-      <div className="grid gap-8 lg:grid-cols-12">
-        {/* Left Auth Card */}
-        <div className="lg:col-span-6 rounded-3xl border border-white/12 bg-[#10131b] p-6 sm:p-8 space-y-6">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#22d3a6]/35 bg-[#22d3a6]/10 px-3 py-1 text-[11px] font-mono-tech uppercase tracking-wider text-[#22d3a6]">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              <span>Scrypt + HMAC-SHA256 HttpOnly Sessions</span>
-            </div>
-            <h1 className="font-display text-3xl font-semibold text-[#f5f1e8]">
-              {mode === "login" ? "Sign In to CORSO" : "Create Customer Account"}
-            </h1>
-            <p className="text-xs text-[#b7b3a8]">
-              Role-isolated authentication with rate-limited verification and
-              revocable database sessions.
-            </p>
+    <div className="grid lg:min-h-[calc(100svh-4rem)] lg:grid-cols-2">
+      <div className="relative order-last flex flex-col justify-end bg-night text-white lg:order-first">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/food/rider-night-1200.webp" srcSet="/food/rider-night-640.webp 640w, /food/rider-night-1200.webp 1200w" sizes="(min-width: 1024px) 50vw, 100vw" alt="A rider crossing the city at night" width={1200} height={1500} className="absolute inset-0 h-full w-full object-cover" />
+        <div className="on-dark relative space-y-5 bg-gradient-to-t from-night via-night/85 to-transparent p-6 pt-56 lg:p-12 lg:pt-32">
+          <h2 className="title-lg">Just looking?</h2>
+          <p>Each demo is a private copy with its own order. Nothing you do reaches anyone else.</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {DEMOS.map((d) => (
+              <button key={d.role} type="button" disabled={loading} onClick={() => handleDemoLogin(d.role, d.redirect)} className="cursor-pointer rounded-lg bg-paper p-4 text-left text-ink hover:bg-white">
+                <strong className="block text-lg">{d.name}</strong>
+                <span className="mt-1 block text-ink-2">{d.note}</span>
+              </button>
+            ))}
           </div>
+        </div>
+      </div>
 
-          {user && (
-            <div className="rounded-2xl border border-[#22d3a6]/40 bg-[#22d3a6]/10 p-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="text-xs text-[#22d3a6] font-mono-tech uppercase">
-                  Active Session
-                </div>
-                <div className="text-sm font-semibold text-[#f5f1e8]">
-                  {user.name} ({user.role.replace("_", " ")})
-                </div>
-                <div className="text-xs text-[#b7b3a8]">{user.email}</div>
-              </div>
-              <button
-                type="button"
-                onClick={logout}
-                className="rounded-xl border border-white/20 px-3.5 py-2 text-xs font-medium text-[#f5f1e8] hover:bg-white/10 cursor-pointer"
-              >
-                Sign Out
+      <div className="mx-auto w-full max-w-xl space-y-8 px-[var(--gutter)] py-12 lg:self-center lg:py-16">
+        <h1 className="title-lg">{register ? "Create an account" : "Sign in"}</h1>
+
+        {user && (
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg bg-card p-5">
+            <p>
+              You are signed in as <strong>{user.name}</strong>.
+            </p>
+            <button type="button" onClick={logout} className="btn btn-line min-h-11">
+              Sign out
+            </button>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-5">
+          {register && (
+            <label className="block">
+              <span className="mb-1.5 block font-semibold">Name</span>
+              <input type="text" required minLength={2} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className={FIELD} />
+            </label>
+          )}
+          <label className="block">
+            <span className="mb-1.5 block font-semibold">Email</span>
+            <input id="auth-email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={FIELD} />
+          </label>
+          <div>
+            <label htmlFor="auth-password" className="mb-1.5 block font-semibold">
+              Password
+            </label>
+            <div className="relative">
+              <input
+                id="auth-password"
+                type={showPass ? "text" : "password"}
+                required
+                minLength={6}
+                autoComplete={register ? "new-password" : "current-password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className={`${FIELD} pr-13`}
+              />
+              <button type="button" onClick={() => setShowPass((v) => !v)} aria-label={showPass ? "Hide password" : "Show password"} className="absolute right-0.5 top-0.5 grid h-11 w-11 cursor-pointer place-items-center">
+                {showPass ? <EyeOff className="h-5 w-5" aria-hidden="true" /> : <Eye className="h-5 w-5" aria-hidden="true" />}
               </button>
             </div>
+          </div>
+          {register && (
+            <div className="grid gap-5 sm:grid-cols-2">
+              <label className="block">
+                <span className="mb-1.5 block font-semibold">Phone, if you like</span>
+                <input type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className={FIELD} />
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block font-semibold">Usual address, if you like</span>
+                <input type="text" autoComplete="street-address" value={address} onChange={(e) => setAddress(e.target.value)} className={FIELD} />
+              </label>
+            </div>
           )}
+          {error && (
+            <p role="alert" className="rounded-lg bg-bad/10 px-4 py-3 text-bad">
+              {error}
+            </p>
+          )}
+          <button type="submit" disabled={loading} className="btn btn-ink w-full">
+            {register ? "Create account" : "Sign in"}
+          </button>
+        </form>
 
-          <div className="grid grid-cols-2 gap-2 rounded-xl bg-black/40 p-1 border border-white/10">
-            <button
-              type="button"
-              onClick={() => {
-                setMode("login");
-                setError(null);
-              }}
-              className={`rounded-lg py-2.5 text-xs font-semibold transition cursor-pointer ${
-                mode === "login"
-                  ? "bg-[#ff6b2c] text-[#08090c]"
-                  : "text-[#b7b3a8] hover:text-white"
-              }`}
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode("register");
-                setError(null);
-              }}
-              className={`rounded-lg py-2.5 text-xs font-semibold transition cursor-pointer ${
-                mode === "register"
-                  ? "bg-[#ff6b2c] text-[#08090c]"
-                  : "text-[#b7b3a8] hover:text-white"
-              }`}
-            >
-              Register
-            </button>
-          </div>
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {mode === "register" && (
-              <>
-                <div>
-                  <label
-                    htmlFor="auth-name"
-                    className="block text-xs font-medium text-[#b7b3a8] mb-1"
-                  >
-                    Full Name
-                  </label>
-                  <input
-                    id="auth-name"
-                    type="text"
-                    required
-                    minLength={2}
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Alex Rivera"
-                    className="w-full rounded-xl border border-white/15 bg-black/40 px-4 py-3 text-sm text-[#f5f1e8] focus:border-[#ff6b2c] focus:outline-none"
-                  />
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label
-                      htmlFor="auth-phone"
-                      className="block text-xs font-medium text-[#b7b3a8] mb-1"
-                    >
-                      Phone
-                    </label>
-                    <input
-                      id="auth-phone"
-                      type="text"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="+1 212 555 0188"
-                      className="w-full rounded-xl border border-white/15 bg-black/40 px-4 py-3 text-sm text-[#f5f1e8] focus:border-[#ff6b2c] focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="auth-address"
-                      className="block text-xs font-medium text-[#b7b3a8] mb-1"
-                    >
-                      Delivery Address
-                    </label>
-                    <input
-                      id="auth-address"
-                      type="text"
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
-                      placeholder="350 Hudson St, Apt 4B"
-                      className="w-full rounded-xl border border-white/15 bg-black/40 px-4 py-3 text-sm text-[#f5f1e8] focus:border-[#ff6b2c] focus:outline-none"
-                    />
-                  </div>
-                </div>
-              </>
-            )}
-
-            <div>
-              <label
-                htmlFor="auth-email"
-                className="block text-xs font-medium text-[#b7b3a8] mb-1"
-              >
-                Email Address
-              </label>
-              <input
-                id="auth-email"
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="customer@corso.delivery"
-                className="w-full rounded-xl border border-white/15 bg-black/40 px-4 py-3 text-sm text-[#f5f1e8] focus:border-[#ff6b2c] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="auth-password"
-                className="block text-xs font-medium text-[#b7b3a8] mb-1"
-              >
-                Password
-              </label>
-              <div className="relative">
-                <input
-                  id="auth-password"
-                  type={showPass ? "text" : "password"}
-                  required
-                  minLength={6}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••••••"
-                  className="w-full rounded-xl border border-white/15 bg-black/40 px-4 py-3 pr-12 text-sm text-[#f5f1e8] focus:border-[#ff6b2c] focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPass((v) => !v)}
-                  aria-label="Toggle password visibility"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#b0aca0] hover:text-white cursor-pointer"
-                >
-                  {showPass ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {error && (
-              <div className="rounded-xl border border-[#ef4444]/40 bg-[#ef4444]/10 px-4 py-2.5 text-xs text-[#ef4444]">
-                {error}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#ff6b2c] px-5 py-3.5 text-sm font-semibold text-[#08090c] hover:bg-[#ff7f47] disabled:opacity-50 min-h-[48px] cursor-pointer"
-            >
-              {loading ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <KeyRound className="h-4 w-4" />
-              )}
-              <span>{mode === "login" ? "Authenticate Session" : "Create Account"}</span>
-            </button>
-          </form>
-        </div>
-
-        {/* Right Sandboxed Demo Access (Customer & Courier only) */}
-        <div className="lg:col-span-6 space-y-4">
-          <div className="rounded-3xl border border-white/12 bg-[#0d1017] p-6 sm:p-7 space-y-4">
-            <div>
-              <span className="font-mono-tech text-[10px] uppercase tracking-[0.2em] text-[#ff6b2c]">
-                Isolated Per-Visitor Sandbox Demo
-              </span>
-              <h2 className="mt-1 font-display text-2xl font-semibold text-[#f5f1e8]">
-                Try Customer &amp; Courier Workflows
-              </h2>
-              <p className="mt-1 text-xs text-[#b7b3a8]">
-                Launches an isolated sandbox workspace scoped exclusively to your browser session. Privileged kitchen, support, and admin operators authenticate only via provisioned credentials on the left.
-              </p>
-            </div>
-
-            <div className="space-y-3">
-              {SANDBOX_DEMO_ROLES.map((acc) => {
-                const Icon = acc.icon;
-                return (
-                  <button
-                    key={acc.role}
-                    type="button"
-                    disabled={loading}
-                    onClick={() => handleDemoLogin(acc.role, acc.redirect)}
-                    className="w-full rounded-2xl border border-white/10 bg-[#141824] p-4 text-left hover:border-white/30 transition flex items-start gap-3.5 cursor-pointer"
-                  >
-                    <span
-                      className="rounded-xl p-2.5 shrink-0"
-                      style={{
-                        backgroundColor: `${acc.color}22`,
-                        color: acc.color,
-                      }}
-                    >
-                      <Icon className="h-5 w-5" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold text-sm text-[#f5f1e8]">
-                          {acc.label}
-                          <span
-                            className="font-mono-tech text-[10px] uppercase ml-2"
-                            style={{ color: acc.color }}
-                          >
-                            • Sandboxed
-                          </span>
-                        </span>
-                        <span className="font-mono-tech text-[10px] text-[#b0aca0]">
-                          Launch Sandbox →
-                        </span>
-                      </div>
-                      <p className="mt-1 text-xs text-[#b7b3a8]">{acc.desc}</p>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
+        <p>
+          {register ? "Already have an account?" : "New here?"}{" "}
+          <button
+            type="button"
+            onClick={() => {
+              setMode(register ? "login" : "register");
+              setError(null);
+            }}
+            className="link min-h-11 cursor-pointer font-semibold"
+          >
+            {register ? "Sign in" : "Create an account"}
+          </button>
+        </p>
       </div>
     </div>
   );
