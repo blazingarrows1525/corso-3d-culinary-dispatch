@@ -44,13 +44,13 @@ export async function POST(
   if (parsed.data.targetStage) {
     if (auth.user.role === "merchant" && !MERCHANT_STAGES.includes(parsed.data.targetStage)) {
       return Response.json(
-        { error: "Merchant kitchens can only advance prep and seal stages." },
+        { error: "Kitchens can accept, cook and seal an order. The rider does the rest." },
         { status: 403 }
       );
     }
     if (auth.user.role === "courier" && !COURIER_STAGES.includes(parsed.data.targetStage)) {
       return Response.json(
-        { error: "Couriers can only advance pickup, transit, arrival, and delivery stages." },
+        { error: "Riders can pick up, ride and hand over. The kitchen does the rest." },
         { status: 403 }
       );
     }
@@ -61,7 +61,7 @@ export async function POST(
     const otpRl = await checkSharedRateLimit(`otp:${id}:${auth.user.id}`, 15, 5 * 60_000);
     if (!otpRl.allowed) {
       return Response.json(
-        { error: "Too many OTP verification requests. Locked temporarily." },
+        { error: "Too many wrong codes. Wait a while, then try again." },
         { status: 429, headers: { "Retry-After": String(otpRl.retryAfterSec) } }
       );
     }

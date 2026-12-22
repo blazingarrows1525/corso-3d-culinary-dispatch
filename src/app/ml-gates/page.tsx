@@ -1,220 +1,231 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { MlStressSimulator } from "@/components/ml/MlStressSimulator";
+import { RideForecast } from "@/components/ml/RideForecast";
+import { Temp } from "@/components/marketplace/DishCard";
 import { runMlInference } from "@/lib/ml/engine";
+import { FIRST_RIDE } from "@/lib/ml/example-ride";
 import { getMlGatesSnapshot } from "@/lib/ml/snapshot";
+import { STATUS_LABEL } from "@/lib/order-status";
 import { buildMetadata } from "@/lib/seo";
+import type { OrderStatus } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-function serverDecisionBadge(status: "PASS" | "WARN" | "BLOCK") {
-  if (status === "PASS") return "border-[#22d3a6]/45 bg-[#22d3a6]/15 text-[#3be8bc]";
-  if (status === "WARN") return "border-[#f5b942]/45 bg-[#f5b942]/15 text-[#fbbf24]";
-  return "border-[#ef4444]/45 bg-[#ef4444]/15 text-[#f87171]";
-}
-
 export const metadata: Metadata = buildMetadata({
-  title: "ML Quality Gates & Conformal Telemetry Observatory",
+  title: "Predictions",
   description:
-    "Live GroupKFold, 90% Split Conformalized Quantile Regression, monotonic HistGradientBoosting, Platt calibration, and kinematic IsolationForest dispatch gates.",
+    "How CORSO predicts when your food arrives and how hot it will be: ride times learned from real deliveries, tested on rides the model had never seen.",
   path: "/ml-gates",
 });
 
-export default async function MlGatesPage() {
-  const data = await getMlGatesSnapshot();
-  const initialStress = runMlInference({
-    targetTempC: 64,
-    distanceKm: 2.8,
-    courierSpeedKmh: 26,
-    ambientTempC: 16,
-    thermalVaultUpgrade: true,
-    prepWaitMin: 6,
-    maxTiltDeg: 1.4,
-    gForcePeak: 1.05,
-    tiltJerkDegS: 0.45,
-    sustainedTiltSec: 0.5,
-    district: "SoHo",
-  });
+const n = (v: number) => v.toLocaleString("en-US");
 
-  const passedCount = data.gates.filter((g) => g.passed).length;
-  const cm = data.metrics.delay.confusionMatrix;
-  const districtEntries = Object.entries(data.metrics.thermal.districtMaeC);
-  const districtSpread =
-    Math.max(...districtEntries.map(([, v]) => v)) -
-    Math.min(...districtEntries.map(([, v]) => v));
+function ErrorBars({ title, rides, rows }: { title: string; rides: number; rows: Array<[string, number]> }) {
+  const max = Math.max(...rows.map(([, v]) => v));
+  return (
+    <figure>
+      <figcaption className="mb-4 text-ink-2">
+        <strong className="text-ink">{title}</strong>, {n(rides)} rides
+      </figcaption>
+      <table className="w-full">
+        <caption className="sr-only">Average error in minutes</caption>
+        <tbody>
+          {rows.map(([name, v], i) => (
+            <tr key={name}>
+              <th scope="row" className={`w-[42%] py-1.5 pr-4 text-left ${i === 0 ? "font-bold" : "font-normal text-ink-2"}`}>
+                {name}
+              </th>
+              <td className="py-1.5">
+                <span className="flex items-center gap-2.5">
+                  <span className={`block h-5 rounded-r ${i === 0 ? "bg-ink" : "bg-ink/25"}`} style={{ width: `${(v / max) * 74}%` }} aria-hidden="true" />
+                  <span className={`tabular-nums ${i === 0 ? "font-bold" : "text-ink-2"}`}>{v.toFixed(1)}</span>
+                </span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </figure>
+  );
+}
+
+/** Said against happened. On the line means the odds can be taken at face value. */
+function OddsChart({ curve }: { curve: Array<{ predicted: number; actual: number; rides: number }> }) {
+  const top = 0.6;
+  const x = (v: number) => 44 + (v / top) * 300;
+  const y = (v: number) => 300 - (v / top) * 280;
+  return (
+    <svg viewBox="0 0 360 340" className="w-full max-w-md" role="img" aria-label="Predicted against actual share of late rides, in ten equal groups. Every group sits close to the line.">
+      {[0, 0.2, 0.4, 0.6].map((v) => (
+        <g key={v} className="fill-ink-2 text-[13px] tabular-nums">
+          <line x1={44} x2={344} y1={y(v)} y2={y(v)} className="stroke-ink/10" />
+          <text x={36} y={y(v) + 4} textAnchor="end">
+            {v * 100}%
+          </text>
+          <text x={x(v)} y={320} textAnchor="middle">
+            {v * 100}%
+          </text>
+        </g>
+      ))}
+      <line x1={x(0)} y1={y(0)} x2={x(top)} y2={y(top)} className="stroke-ink-3" strokeDasharray="3 5" />
+      {curve.map((c) => (
+        <circle key={c.predicted} cx={x(c.predicted)} cy={y(c.actual)} r={6} className="fill-ink stroke-paper" strokeWidth={2}>
+          <title>{`Said ${(c.predicted * 100).toFixed(1)}%, happened ${(c.actual * 100).toFixed(1)}%, ${n(c.rides)} rides`}</title>
+        </circle>
+      ))}
+    </svg>
+  );
+}
+
+export default async function PredictionsPage() {
+  const data = await getMlGatesSnapshot();
+  const { laterDays, newAreas } = data.ride;
+  const bars = (r: typeof laterDays): Array<[string, number]> => [
+    ["Our model", r.maeMinutes],
+    ["Minutes per kilometre", r.baselineMaeMinutes.straightLine],
+    ["Always the average", r.baselineMaeMinutes.alwaysTheMedian],
+    ["Distance \u00f7 riding speed", r.baselineMaeMinutes.oldFormula],
+  ];
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-5">
-      {/* Header Banner */}
-      <section className="glass-panel rounded-2xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div className="min-w-0 space-y-1.5">
-          <p className="font-mono-tech text-[11px] uppercase tracking-widest text-[#3be8bc]">
-            GroupKFold • Split CQR • Monotonic HistGB
-          </p>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#f5f1e8]">
-            ML Quality Gates &amp; Conformal Telemetry Observatory
-          </h1>
-          <p className="text-sm text-[#c8c4b8] max-w-3xl">
-            Newton Cooling Prior + monotonic <code>HistGradientBoostingRegressor</code> (90% Split CQR), GroupKFold Platt-calibrated <code>RandomForestClassifier</code>, and kinematic <code>IsolationForest</code>.
-          </p>
-        </div>
+    <div className="wrap space-y-24 pb-28 pt-10 lg:space-y-32 lg:pt-16">
+      <header className="space-y-6">
+        <h1 className="title-xl">Predictions</h1>
+        <p className="lead max-w-[58ch]">
+          When will it arrive, and will it still be hot? We learned ride times from {n(data.counts.train)} real food
+          deliveries, then tested on {n(laterDays.rides + newAreas.rides)} rides the model had never seen.
+        </p>
+      </header>
 
-        <div className="shrink-0 rounded-xl border border-white/10 bg-[#0d1017] p-3.5 font-mono-tech text-xs space-y-1">
-          <div className="text-[#3be8bc] font-semibold">
-            {passedCount}/{data.gates.length} Gates Passed • 90% CQR: {data.metrics.thermal.conformalEmpiricalCoveragePct}% (±{data.metrics.thermal.conformalMeanWidthC}°C, {data.holdoutSamples} holdout)
-          </div>
-          <div className="text-[#c8c4b8] text-[11px]">
-            {data.modelVersion} • SHA-256 {data.runtimeIntegrityOk ? "VERIFIED" : "TAMPERED"}: {data.artifactSha256.slice(0, 24)}…
-          </div>
-        </div>
-      </section>
+      <RideForecast initial={runMlInference(FIRST_RIDE)} />
 
-      {/* 7 Blocking ML Promotion Gates */}
-      <section aria-labelledby="promotion-gates-heading" className="space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="promotion-gates-heading" className="font-display text-xl font-semibold text-[#f5f1e8]">
-            {data.gates.length} Statistical, Conformal &amp; Behavioral Gates
+      <section aria-labelledby="error-title" className="space-y-10">
+        <div className="space-y-4">
+          <h2 id="error-title" className="title-lg max-w-[20ch]">
+            {laterDays.maeMinutes.toFixed(1)} minutes off, on average
           </h2>
-          <span className="font-mono-tech text-xs text-[#3be8bc]">STATUS: {data.promotionStatus}</span>
+          <p className="lead max-w-[58ch]">
+            That is on rides from later days. In four areas it had never been shown at all, {newAreas.maeMinutes.toFixed(1)}. Dividing the
+            distance by the speed of a bicycle, as we used to, misses by {laterDays.baselineMaeMinutes.oldFormula.toFixed(0)}.
+          </p>
         </div>
-
-        <div className="rounded-2xl border border-white/10 bg-[#10131b] divide-y divide-white/8">
-          {data.gates.map((gate) => (
-            <article
-              key={gate.id}
-              data-testid={`gate-${gate.id}`}
-              className="px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5"
-            >
-              <div className="min-w-0">
-                <span className="font-mono-tech text-[11px] text-[#ff8652] mr-2">{gate.id}</span>
-                <span className="font-display text-sm font-semibold text-[#f5f1e8]">{gate.name}</span>
-              </div>
-              <div className="font-mono-tech text-xs text-[#3be8bc] shrink-0">
-                {gate.observed} • <strong className={gate.passed ? "text-[#3be8bc]" : "text-[#f87171]"}>{gate.passed ? "PASS" : "FAIL"}</strong>
-              </div>
-            </article>
-          ))}
+        <div className="grid gap-12 lg:grid-cols-2 lg:gap-20">
+          <ErrorBars title="Later days" rides={laterDays.rides} rows={bars(laterDays)} />
+          <ErrorBars title="New areas" rides={newAreas.rides} rows={bars(newAreas)} />
         </div>
+        <p className="text-sm text-ink-2">Average error in minutes. Shorter is better.</p>
       </section>
 
-      {/* Interactive Stress Simulator */}
-      <MlStressSimulator initialStress={initialStress} />
+      <section aria-labelledby="odds-title" className="grid gap-10 lg:grid-cols-2 lg:items-center lg:gap-20">
+        <div className="space-y-4">
+          <h2 id="odds-title" className="title-lg max-w-[16ch]">
+            When it says one in five, it means it
+          </h2>
+          <p className="lead">
+            We sorted {n(laterDays.rides)} rides by how likely the model thought they were to run late, and compared each
+            tenth with what happened. A dot on the line is a promise kept.
+          </p>
+          <details className="max-w-md">
+            <summary className="link min-h-11 cursor-pointer font-semibold">The same as a table</summary>
+            <table className="mt-3 w-full tabular-nums">
+              <thead>
+                <tr className="border-b border-line text-left">
+                  <th className="py-2 font-semibold">Said late</th>
+                  <th className="py-2 font-semibold">Were late</th>
+                  <th className="py-2 text-right font-semibold">Rides</th>
+                </tr>
+              </thead>
+              <tbody>
+                {laterDays.calibrationCurve.map((c) => (
+                  <tr key={c.predicted} className="border-b border-line">
+                    <td className="py-1.5">{(c.predicted * 100).toFixed(1)}%</td>
+                    <td className="py-1.5">{(c.actual * 100).toFixed(1)}%</td>
+                    <td className="py-1.5 text-right">{n(c.rides)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </details>
+        </div>
+        <figure>
+          <figcaption className="mb-3 text-sm text-ink-2">Share of rides that ran late. Up: what happened. Across: what we said.</figcaption>
+          <OddsChart curve={laterDays.calibrationCurve} />
+        </figure>
+      </section>
 
-      {/* Statistical & Conformal Visualizations Grid */}
-      <section className="grid gap-5 lg:grid-cols-2">
-        <article className="glass-panel rounded-2xl p-5 space-y-3 min-w-0">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="font-display text-lg font-semibold text-[#f5f1e8]">
-                Platt Sigmoid Calibration Reliability
-              </h3>
-              <p className="text-xs text-[#c8c4b8]">
-                ECE = {data.metrics.delay.ece} (&le; 0.05) • Brier = {data.metrics.delay.brierScore} • AUC {data.metrics.delay.holdoutRocAuc} vs Dummy {data.metrics.delay.dummyRocAuc}
-              </p>
-            </div>
-          </div>
+      <section aria-labelledby="checks-title" className="space-y-6">
+        <h2 id="checks-title" className="title-lg max-w-[22ch]">
+          {data.gates.length} checks before a model goes live
+        </h2>
+        <p className="lead max-w-[58ch]">Fail one, and the old model stays.</p>
+        <ul className="border-t border-line">
+          {data.gates.map((g) => (
+            <li key={g.id} data-testid={`gate-${g.id}`} className="grid gap-x-8 gap-y-1 border-b border-line py-4 lg:grid-cols-[1.1fr_1.2fr_1fr_auto]">
+              <strong>{g.name}</strong>
+              <span className="text-ink-2">{g.threshold}</span>
+              <span className="tabular-nums">{g.observed}</span>
+              <span className={`font-semibold ${g.passed ? "text-ok" : "text-bad"}`}>{g.passed ? "Passed" : "Failed"}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
 
-          <svg viewBox="0 0 360 205" className="w-full h-44 rounded-xl border border-white/10 bg-[#0b0d13]" role="img" aria-label="Platt Calibration Curve">
-            <line x1={40} y1={180} x2={334} y2={20} stroke="rgba(255,255,255,0.28)" strokeDasharray="5 4" />
-            <polyline
-              fill="none"
-              stroke="#22d3a6"
-              strokeWidth="2.5"
-              points={data.metrics.delay.calibrationCurve
-                .map((b) => `${40 + b.confidence * 294},${180 - b.empiricalRate * 160}`)
-                .join(" ")}
-            />
-            {data.metrics.delay.calibrationCurve.map((b) => (
-              <circle
-                key={b.binMid}
-                cx={40 + b.confidence * 294}
-                cy={180 - b.empiricalRate * 160}
-                r={4.5}
-                fill="#ff6b2c"
-              />
+      <section aria-labelledby="sample-title" className="space-y-6">
+        <h2 id="sample-title" className="title-lg">
+          On our sample orders
+        </h2>
+        <ul className="border-t border-line">
+          {data.liveOrderScores.map((o) => (
+            <li key={o.orderId} className="grid gap-x-8 gap-y-2 border-b border-line py-4 lg:grid-cols-[1.4fr_1fr_1fr] lg:items-center">
+              <span>
+                <strong>{o.restaurantName}</strong>
+                <span className="block text-sm text-ink-2">
+                  {STATUS_LABEL[o.status as OrderStatus]}, {o.distanceKm.toFixed(1)} km
+                </span>
+              </span>
+              <span className="tabular-nums">
+                {Math.round(o.rideMinutes.low)} to {Math.round(o.rideMinutes.high)} min ride
+              </span>
+              <span className="flex items-center gap-2">
+                <Temp c={Math.round(o.predictedArrivalTempC)} /> at the door
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section aria-labelledby="real-title" className="grid gap-10 border-t border-line pt-12 lg:grid-cols-[1fr_1.6fr] lg:gap-20">
+        <h2 id="real-title" className="title-lg">
+          What is real here
+        </h2>
+        <div className="space-y-6">
+          <dl className="space-y-6">
+            {[
+              [
+                "Ride times and lateness: real",
+                `${n(data.counts.orders)} orders by ${n(data.counts.riders)} riders over eight days in one Chinese city, published by Meituan. Riders in New York will differ, so treat the numbers as a well-tested starting point.`,
+              ],
+              [
+                "Temperature: a cooling law",
+                "Food loses heat in proportion to the gap with the air around it. Our rate for a bag sits between two published measurements, soup in a tub and chicken in a delivery bag. The box is assumed to be two and a half times better.",
+              ],
+              [
+                "Rough handling: simulated",
+                `Nobody publishes recordings of dropped dinners, so this detector learned from invented sensor readings. It catches ${data.custody.caughtPct.toFixed(1)}% of invented accidents, which says little about real ones.`,
+              ],
+            ].map(([k, v]) => (
+              <div key={k}>
+                <dt className="font-semibold">{k}</dt>
+                <dd className="mt-1 max-w-[62ch] text-ink-2">{v}</dd>
+              </div>
             ))}
-            <text x={187} y={198} textAnchor="middle" fill="#c8c4b8" fontSize="10">
-              Predicted Late-SLA Probability (Out-of-Group Platt)
-            </text>
-          </svg>
-
-          <p className="font-mono-tech text-xs text-[#c8c4b8]">
-            Confusion: TN {cm[0]?.[0] ?? 0} • FP {cm[0]?.[1] ?? 0} • FN {cm[1]?.[0] ?? 0} • TP {cm[1]?.[1] ?? 0} • F1 {data.metrics.delay.f1Score} • IsoForest AUC {data.metrics.anomaly.rocAuc}
+          </dl>
+          <p className="text-sm text-ink-2">
+            {data.acknowledgement} {data.licence}{" "}
+            <Link href="/credits" className="link">
+              All sources
+            </Link>
           </p>
-        </article>
-
-        <article className="glass-panel rounded-2xl p-5 space-y-3 min-w-0">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="font-display text-lg font-semibold text-[#f5f1e8]">
-                Residual Importance, PSI &amp; 90% CQR District Parity
-              </h3>
-              <p className="text-xs text-[#c8c4b8]">
-                MAE {data.metrics.thermal.holdoutMaeC}°C (-{data.metrics.thermal.rmseReductionVsPriorPct}% vs Newton Prior) • Spread {districtSpread.toFixed(4)}°C • R² {data.metrics.thermal.holdoutR2}
-              </p>
-            </div>
-          </div>
-
-          <div className="font-mono-tech text-xs text-[#f5f1e8] space-y-1">
-            <div className="text-[#b7b3a8]">Top Permutation Signals:</div>
-            <p className="text-[#c8c4b8]">
-              {data.metrics.thermal.permutationImportance
-                .slice(0, 4)
-                .map((i) => `${i.feature}: ${i.importance.toFixed(4)}`)
-                .join(" • ")}
-            </p>
-          </div>
-
-          <div className="font-mono-tech text-xs text-[#3be8bc] space-y-1">
-            <div className="text-[#b7b3a8]">District GroupKFold MAE (&le; 0.35°C spread):</div>
-            <p>
-              {districtEntries.map(([d, m]) => `${d} ${m.toFixed(3)}°C`).join(" • ")} • Hot/Cryo {data.metrics.thermal.hotMaeC}°/{data.metrics.thermal.coldMaeC}°C
-            </p>
-          </div>
-
-          <div className="font-mono-tech text-xs text-[#c8c4b8] space-y-1">
-            <div className="text-[#b7b3a8]">Max Feature PSI (&lt; 0.12):</div>
-            <p>
-              {Object.entries(data.metrics.psiFeatures)
-                .sort(([, a], [, b]) => b - a)
-                .slice(0, 4)
-                .map(([feat, psi]) => `${feat}=${psi.toFixed(4)}`)
-                .join(" • ")}
-            </p>
-          </div>
-        </article>
-      </section>
-
-      {/* Live Scored Active Orders */}
-      <section className="glass-panel rounded-2xl p-5 space-y-3 min-w-0">
-        <div>
-          <h2 className="font-display text-xl font-semibold text-[#f5f1e8]">
-            Live Database Orders Scored by Runtime ML Gates
-          </h2>
-          <p className="text-xs text-[#c8c4b8]">
-            Postgres telemetry scored on SSR by {data.modelVersion}
-          </p>
-        </div>
-
-        <div className="divide-y divide-white/8 text-xs font-mono-tech">
-          {data.liveOrderScores.slice(0, 3).map((o) => (
-            <div key={o.orderId} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <Link href={`/orders/${o.orderId}`} prefetch={false} className="text-[#ff8652] hover:underline font-semibold mr-2">
-                  {o.orderId}
-                </Link>
-                <span className="text-[#f5f1e8]">{o.restaurantName} ({o.district})</span>
-              </div>
-              <div className="flex items-center gap-3">
-                <span className="text-[#3be8bc]">
-                  Obs {o.observedTempC}°C ({o.predictedArrivalTempC}° [{o.conformalLowerTempC}°, {o.conformalUpperTempC}°]) • SLA {(o.delayRiskProbability * 100).toFixed(1)}%
-                </span>
-                <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${serverDecisionBadge(o.overallGateDecision)}`}>
-                  {o.overallGateDecision}
-                </span>
-              </div>
-            </div>
-          ))}
         </div>
       </section>
     </div>

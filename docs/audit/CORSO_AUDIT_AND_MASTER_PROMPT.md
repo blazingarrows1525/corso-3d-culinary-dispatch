@@ -1,5 +1,7 @@
 # CORSO 3D Culinary Dispatch: Brutal Audit and Master Prompt
 
+> A record of the audit of 8 December 2026. The 3D scenes and models it names have since been replaced: see [ADR 005](../adr/005-photographs-scans-and-a-real-city.md) and [ADR 006](../adr/006-predictions-from-real-deliveries.md).
+
 > Audit date: 2026-12-08 · Commit audited: `50a131b` · Live site: https://corso-3d-culinary-dispatch.vercel.app
 > Part A is the evidence. Part B is the prompt to give a coding agent. Part B also works on its own.
 

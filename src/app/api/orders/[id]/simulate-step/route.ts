@@ -33,7 +33,7 @@ export async function POST(
 
   if (!isAuthorizedAdmin && !isAuthorizedSandbox) {
     return Response.json(
-      { error: "Simulation step is restricted to admin operators or sandbox demo sessions." },
+      { error: "Only demo orders can be moved on by hand." },
       { status: 403 }
     );
   }

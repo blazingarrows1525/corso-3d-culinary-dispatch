@@ -1,5 +1,7 @@
 # CORSO: 3D Front-End Effect Selection and Design Spec
 
+> Replaced by [ADR 005](../adr/005-photographs-scans-and-a-real-city.md) in December 2026. Kept as a record of the earlier design.
+
 > Source: *"10 Interactive Website Effects"* (.docx), scored against CORSO's product, brand, current three.js stack, and the audit in `docs/audit/CORSO_AUDIT_AND_MASTER_PROMPT.md`.
 > Status: design only. No code has been touched, because another agent is changing `src/` right now. Implement this after those changes land.
 

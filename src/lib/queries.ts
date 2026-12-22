@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { getDb } from "./db";
 import { emitOrderUpdate } from "./event-bus";
 import { recordAuditLog } from "./auth";
+import { STATUS_LABEL } from "./order-status";
 import {
   computeEvidenceHash,
   generateOtp6,
@@ -168,6 +169,13 @@ export async function getPromoByCode(code: string) {
     minSubtotalCents: Number(row.min_subtotal_cents),
     description: String(row.description),
   };
+}
+
+/** The codes that work today, in the words the assistant uses for them. */
+export async function listPromoCodes(): Promise<Array<{ code: string; description: string }>> {
+  const db = await getDb();
+  const rows = await db.all(`SELECT code, description FROM promo_codes WHERE active = 1 ORDER BY code`);
+  return rows.map((r) => ({ code: String(r.code), description: String(r.description) }));
 }
 
 export async function calculateDiscountCents(
@@ -584,13 +592,16 @@ export async function createOrderFromCheckout(
     }
 
     const prevHash = "GENESIS_00000000000000000000000000000000";
-    const evTitle = "Encrypted Order & 3D Thermal Twin Initialized";
+    const evTitle = "Order placed";
+    const evDetail = `${restaurant.name} has your order. The box will be closed with seal ${sealCode}.`;
     const evHash = computeEvidenceHash({
       orderId,
       seq: 1,
       stage: "PLACED",
       title: evTitle,
+      detail: evDetail,
       actorRole: user.role,
+      actorName: user.name,
       tempC: targetTempC,
       tiltDeg: 0,
       sealStatus: "PENDING_SEAL",
@@ -607,7 +618,7 @@ export async function createOrderFromCheckout(
       `ev-${orderId}-1`,
       orderId,
       evTitle,
-      `Order dispatched to ${restaurant.name} with ${input.dropZoneType} drop-zone protocol and smart seal ${sealCode}.`,
+      evDetail,
       user.role,
       user.name,
       targetTempC,
@@ -643,7 +654,7 @@ export async function createOrderFromCheckout(
     resourceId: orderId,
     ipAddress,
     status: "success",
-    detail: `Placed order ${orderId} ($${(totalCents / 100).toFixed(2)}) with seal ${sealCode}`,
+    detail: `Placed ${orderId} for $${(totalCents / 100).toFixed(2)}`,
   });
 
   const created = (await getOrderByIdForViewer(orderId, user)).order!;
@@ -678,8 +689,8 @@ const STAGE_META: Record<
   PLACED: {
     progressPct: 5,
     etaMinLeft: 26,
-    title: "Order Received",
-    detail: "Order queued for kitchen verification.",
+    title: "Order placed",
+    detail: "The kitchen has your order.",
     sealStatus: "PENDING_SEAL",
     evidenceType: "prep_3d",
     speedKmh: 0,
@@ -687,8 +698,8 @@ const STAGE_META: Record<
   CONFIRMED: {
     progressPct: 16,
     etaMinLeft: 22,
-    title: "Kitchen Station Assigned",
-    detail: "Chef accepted ticket and warmed thermal chamber.",
+    title: "Accepted",
+    detail: "The chef has accepted it and is warming the box.",
     sealStatus: "PENDING_SEAL",
     evidenceType: "prep_3d",
     speedKmh: 0,
@@ -696,8 +707,8 @@ const STAGE_META: Record<
   PREPARING: {
     progressPct: 30,
     etaMinLeft: 17,
-    title: "Precision Culinary Prep Active",
-    detail: "Dish finishing at target core temperature with zero-cross-contact plating.",
+    title: "Cooking",
+    detail: "Your food is being cooked now.",
     sealStatus: "PENDING_SEAL",
     evidenceType: "prep_3d",
     speedKmh: 0,
@@ -705,8 +716,8 @@ const STAGE_META: Record<
   QUALITY_SEALED: {
     progressPct: 44,
     etaMinLeft: 13,
-    title: "Smart Tamper Seal Locked & Verified",
-    detail: "NFC tamper seal locked; thermal vault chamber stabilized.",
+    title: "Sealed",
+    detail: "Packed hot, closed and sealed at the kitchen.",
     sealStatus: "LOCKED_INTACT",
     evidenceType: "thermal_seal_3d",
     speedKmh: 0,
@@ -714,8 +725,8 @@ const STAGE_META: Record<
   PICKED_UP: {
     progressPct: 54,
     etaMinLeft: 10,
-    title: "Courier Custody Handoff Signed",
-    detail: "Stabilized courier pod scanned seal code and departed restaurant hub.",
+    title: "Picked up",
+    detail: "The rider checked the seal and set off.",
     sealStatus: "LOCKED_INTACT",
     evidenceType: "route_3d",
     speedKmh: 22.5,
@@ -723,8 +734,8 @@ const STAGE_META: Record<
   IN_TRANSIT: {
     progressPct: 76,
     etaMinLeft: 5,
-    title: "Active 3D Urban Vector Transit",
-    detail: "Courier cruising main corridor with continuous thermal & tilt telemetry.",
+    title: "On the way",
+    detail: "Riding to you. The box is level and holding its temperature.",
     sealStatus: "LOCKED_INTACT",
     evidenceType: "route_3d",
     speedKmh: 29.8,
@@ -732,8 +743,8 @@ const STAGE_META: Record<
   ARRIVING: {
     progressPct: 92,
     etaMinLeft: 2,
-    title: "Courier Entering Drop-Zone Geofence",
-    detail: "Arriving within 25m of destination. Delivery OTP handshake & LiDAR PoD ready.",
+    title: "Arriving",
+    detail: "The rider is at your street. Have your code ready.",
     sealStatus: "LOCKED_INTACT",
     evidenceType: "otp_handshake",
     speedKmh: 8.4,
@@ -741,8 +752,8 @@ const STAGE_META: Record<
   DELIVERED: {
     progressPct: 100,
     etaMinLeft: 0,
-    title: "3D LiDAR Proof-of-Delivery Verified",
-    detail: "OTP handshake confirmed, tamper seal verified intact, and drop-zone 3D bounding scan archived.",
+    title: "Delivered",
+    detail: "The code matched and the seal was unbroken.",
     sealStatus: "VERIFIED_DELIVERED",
     evidenceType: "lidar_pod_3d",
     speedKmh: 0,
@@ -769,7 +780,7 @@ export async function advanceOrderStage(params: {
   );
 
   if (!row) {
-    return { order: null as unknown as OrderRecord, error: "Order not found", statusCode: 404 };
+    return { order: null as unknown as OrderRecord, error: "There is no order with this number.", statusCode: 404 };
   }
 
   // Cross-sandbox tenant guard
@@ -778,7 +789,7 @@ export async function advanceOrderStage(params: {
     if (!params.actor.sandboxId || ordSbx !== params.actor.sandboxId) {
       return {
         order: null as unknown as OrderRecord,
-        error: "Access denied outside sandbox scope",
+        error: "This order belongs to someone else.",
         statusCode: 403,
       };
     }
@@ -788,7 +799,7 @@ export async function advanceOrderStage(params: {
   if (currentStatus === "DELIVERED" || currentStatus === "CANCELLED") {
     return {
       order: null as unknown as OrderRecord,
-      error: `Order is already in terminal state ${currentStatus}`,
+      error: `This order is already ${STATUS_LABEL[currentStatus].toLowerCase()}.`,
       statusCode: 409,
     };
   }
@@ -797,7 +808,7 @@ export async function advanceOrderStage(params: {
   if (!nextStatus || nextStatus === "CANCELLED") {
     return {
       order: null as unknown as OrderRecord,
-      error: "Invalid next order stage",
+      error: "That is not a step an order can take.",
       statusCode: 422,
     };
   }
@@ -815,25 +826,25 @@ export async function advanceOrderStage(params: {
         resourceId: params.orderId,
         ipAddress: params.ipAddress,
         status: "denied",
-        detail: `Role ${params.actor.role} attempted transition to ${nextStatus}`,
+        detail: `A ${params.actor.role.replace("_", " ")} account tried to mark ${params.orderId} as ${STATUS_LABEL[nextStatus].toLowerCase()}`,
       });
       return {
         order: null as unknown as OrderRecord,
-        error: "Customers can only cancel before PREPARING; fulfillment stages require Kitchen or Courier authorization.",
+        error: "Only the kitchen and the rider can move an order on.",
         statusCode: 403,
       };
     }
     if (params.actor.role === "merchant" && !merchantStages.includes(nextStatus)) {
       return {
         order: null as unknown as OrderRecord,
-        error: "Merchant kitchens can only advance CONFIRMED, PREPARING, and QUALITY_SEALED stages.",
+        error: "Kitchens can accept, cook and seal an order. The rider does the rest.",
         statusCode: 403,
       };
     }
     if (params.actor.role === "courier" && !courierStages.includes(nextStatus)) {
       return {
         order: null as unknown as OrderRecord,
-        error: "Couriers can only advance PICKED_UP, IN_TRANSIT, ARRIVING, and DELIVERED stages.",
+        error: "Riders can pick up, ride and hand over. The kitchen does the rest.",
         statusCode: 403,
       };
     }
@@ -855,7 +866,7 @@ export async function advanceOrderStage(params: {
   if (nextIdx !== curIdx + 1) {
     return {
       order: null as unknown as OrderRecord,
-      error: `Invalid stage sequence: cannot jump from ${currentStatus} to ${nextStatus}`,
+      error: `An order cannot go from ${STATUS_LABEL[currentStatus].toLowerCase()} straight to ${STATUS_LABEL[nextStatus].toLowerCase()}.`,
       statusCode: 422,
     };
   }
@@ -873,11 +884,11 @@ export async function advanceOrderStage(params: {
         resourceId: params.orderId,
         ipAddress: params.ipAddress,
         status: "denied",
-        detail: "Delivery OTP locked after 5 failed attempts.",
+        detail: `${params.orderId} is locked after five wrong delivery codes`,
       });
       return {
         order: null as unknown as OrderRecord,
-        error: "Delivery OTP verification locked after 5 failed attempts. Contact Human Support.",
+        error: "Five wrong codes, so this delivery is locked. Ask support to help.",
         statusCode: 423,
       };
     }
@@ -886,7 +897,7 @@ export async function advanceOrderStage(params: {
     if (!supplied) {
       return {
         order: null as unknown as OrderRecord,
-        error: "6-digit customer delivery OTP is mandatory to mark an order DELIVERED.",
+        error: "Type the customer's six-digit code to hand over.",
         statusCode: 422,
       };
     }
@@ -914,14 +925,14 @@ export async function advanceOrderStage(params: {
         ipAddress: params.ipAddress,
         status: "denied",
         detail: shouldLock
-          ? `Locked order after ${nextAttempts} failed OTP attempts.`
-          : `Invalid 6-digit delivery OTP (${nextAttempts}/5 attempts).`,
+          ? `${params.orderId} is locked after ${nextAttempts} wrong delivery codes`
+          : `Wrong delivery code for ${params.orderId}, try ${nextAttempts} of 5`,
       });
       return {
         order: null as unknown as OrderRecord,
         error: shouldLock
-          ? "Delivery OTP locked after 5 failed attempts. Escalate to Human Support."
-          : `Invalid 6-digit delivery OTP (${nextAttempts}/5 failed attempts).`,
+          ? "Five wrong codes, so this delivery is locked. Ask support to help."
+          : `Wrong code. ${5 - nextAttempts} more ${nextAttempts === 4 ? "try" : "tries"} before it locks.`,
         statusCode: shouldLock ? 423 : 422,
       };
     }
@@ -968,18 +979,21 @@ export async function advanceOrderStage(params: {
           lidarConfidencePct: 99.6,
           courierNote:
             params.courierNote?.trim() ||
-            `Placed upright at ${String(row.drop_zone_type).replace("_", " ")} zone; seal ${String(row.seal_code)} verified intact.`,
+            `The code matched and seal ${String(row.seal_code)} was unbroken at the door.`,
           snapshotCode: `POD-3D-${params.orderId.slice(-4)}-${crypto.randomBytes(2).toString("hex").toUpperCase()}`,
           capturedAt: nowIso,
         }
       : null;
 
+  const detail = podSummary ? podSummary.courierNote : meta.detail;
   const eventHash = computeEvidenceHash({
     orderId: params.orderId,
     seq: nextSeq,
     stage: nextStatus,
     title: meta.title,
+    detail,
     actorRole,
+    actorName,
     tempC: newTempC,
     tiltDeg,
     sealStatus: meta.sealStatus,
@@ -1048,7 +1062,7 @@ export async function advanceOrderStage(params: {
       nextSeq,
       nextStatus,
       meta.title,
-      podSummary ? podSummary.courierNote : meta.detail,
+      detail,
       actorRole,
       actorName,
       newTempC,
@@ -1095,7 +1109,7 @@ export async function advanceOrderStage(params: {
     resourceId: params.orderId,
     ipAddress: params.ipAddress,
     status: "success",
-    detail: `Transitioned ${params.orderId} from ${currentStatus} -> ${nextStatus} (${newTempC}°C)`,
+    detail: `${params.orderId} went from ${STATUS_LABEL[currentStatus].toLowerCase()} to ${STATUS_LABEL[nextStatus].toLowerCase()} at ${newTempC} °C`,
   });
 
   // Return hydrated view for actor (or full customer view if admin/owner)
@@ -1111,14 +1125,14 @@ export async function cancelOrderForUser(
 ): Promise<{ order?: OrderRecord; error?: string; statusCode?: number }> {
   const db = await getDb();
   const row = await db.get(`SELECT * FROM orders WHERE id = ?`, orderId);
-  if (!row) return { error: "Order not found", statusCode: 404 };
+  if (!row) return { error: "There is no order with this number.", statusCode: 404 };
   if (user.role === "customer" && String(row.customer_id) !== user.id) {
     return { error: "Forbidden", statusCode: 403 };
   }
   const status = String(row.status) as OrderStatus;
   if (!["PLACED", "CONFIRMED", "PREPARING", "QUALITY_SEALED"].includes(status)) {
     return {
-      error: "Order is already with courier and cannot be self-cancelled. Please escalate to Human Support.",
+      error: "It is too late to cancel this order here. Ask support to help.",
       statusCode: 409,
     };
   }
@@ -1136,7 +1150,7 @@ export async function cancelOrderForUser(
     resourceId: orderId,
     ipAddress,
     status: "success",
-    detail: `Cancelled order ${orderId} from stage ${status} with automatic refund initiation.`,
+    detail: `Cancelled ${orderId}. Nothing was charged.`,
   });
 
   const updated = (await getOrderByIdForViewer(orderId, user)).order!;
@@ -1152,12 +1166,12 @@ export async function rateOrderForCustomer(
 ): Promise<{ order?: OrderRecord; error?: string; statusCode?: number }> {
   const db = await getDb();
   const row = await db.get(`SELECT * FROM orders WHERE id = ?`, orderId);
-  if (!row) return { error: "Order not found", statusCode: 404 };
+  if (!row) return { error: "There is no order with this number.", statusCode: 404 };
   if (String(row.customer_id) !== user.id && user.role !== "admin") {
     return { error: "Forbidden", statusCode: 403 };
   }
   if (String(row.status) !== "DELIVERED") {
-    return { error: "Only delivered orders can be rated.", statusCode: 422 };
+    return { error: "You can review an order once it is delivered.", statusCode: 422 };
   }
   await db.run(
     `UPDATE orders SET rating = ?, review_comment = ?, updated_at = ? WHERE id = ?`,

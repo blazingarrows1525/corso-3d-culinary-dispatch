@@ -1,324 +1,106 @@
 @import "tailwindcss";
 
+/* Porcelain, ink and photographs. Colour is reserved: the thermal ramp in `lib/thermal.ts` only
+   ever means temperature, and ok/warn/bad only ever mean status. */
 :root {
-  --bg-obsidian: #08090c;
-  --bg-surface: #111319;
-  --bg-elevated: #171a22;
-  --bg-glass: rgba(17, 19, 25, 0.78);
-  --ink-cream: #f5f1e8;
-  --ink-secondary: #c8c4b8;
-  --ink-muted: #b0aca0;
-  --accent-ember: #ff6b2c;
-  --accent-ember-glow: rgba(255, 107, 44, 0.25);
-  --accent-emerald: #22d3a6;
-  --accent-cobalt: #3b82f6;
-  --accent-gold: #f5b942;
-  --accent-danger: #ef4444;
-  --border-subtle: rgba(245, 241, 232, 0.1);
-  --border-strong: rgba(245, 241, 232, 0.22);
+  --paper: #eef1f2;
+  --paper-2: #e3e8ea;
+  --card: #ffffff;
+  --ink: #12181b;
+  --ink-2: #3f4a50;
+  --ink-3: #56626a;
+  --line: rgb(18 24 27 / 0.14);
+  --line-strong: rgb(18 24 27 / 0.3);
+  --night: #0d1214;
+  --ok: #0a6349;
+  --warn: #7a4d00;
+  --bad: #a8221b;
+  --heat: #a83208;
+  --cool: #1c5795;
+  --gutter: clamp(1rem, 4vw, 3.5rem);
+  --thermal-v: linear-gradient(0deg, rgb(8 6 40), rgb(45 12 112), rgb(104 16 142), rgb(160 26 126), rgb(206 52 78), rgb(236 98 34), rgb(250 152 18), rgb(254 208 60), rgb(255 250 222));
 }
 
 @theme inline {
-  --color-background: var(--bg-obsidian);
-  --color-foreground: var(--ink-cream);
-  --font-display: Georgia, "Times New Roman", serif;
-  --font-sans: var(--font-space-grotesk);
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --color-paper: var(--paper);
+  --color-paper-2: var(--paper-2);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-night: var(--night);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-heat: var(--heat);
+  --color-cool: var(--cool);
+  --color-background: var(--paper);
+  --color-foreground: var(--ink);
+  --font-sans: var(--font-archivo), "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --radius-lg: 4px;
+  --radius-xl: 5px;
+  --radius-2xl: 6px;
+  --radius-3xl: 8px;
 }
 
 html {
-  scroll-behavior: smooth;
-  background-color: var(--bg-obsidian);
-  color: var(--ink-cream);
+  background: var(--paper);
+  color: var(--ink);
+  scroll-padding-top: 5rem;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
 }
 
 body {
-  background-color: var(--bg-obsidian);
-  color: var(--ink-cream);
-  font-family: var(--font-space-grotesk), system-ui, sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-archivo), "Helvetica Neue", Arial, sans-serif;
   overflow-x: clip;
   min-height: 100vh;
 }
 
-.font-display {
-  font-family: Georgia, "Palatino Linotype", "Times New Roman", serif;
-}
+h1, h2, h3 { text-wrap: balance; }
+p { text-wrap: pretty; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 2px; }
+.on-dark :focus-visible, .on-dark:focus-visible { outline-color: #fff; }
+::selection { background: var(--ink); color: var(--paper); }
 
-.font-mono-tech {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
+.wrap { width: 100%; max-width: 1440px; margin-inline: auto; padding-inline: var(--gutter); }
+.title-xl { font-stretch: 112%; font-weight: 750; font-size: clamp(2.75rem, 6.6vw, 6.75rem); line-height: 0.93; letter-spacing: -0.045em; }
+.title-lg { font-stretch: 110%; font-weight: 720; font-size: clamp(2rem, 4.4vw, 4.25rem); line-height: 0.98; letter-spacing: -0.04em; }
+.title-md { font-stretch: 108%; font-weight: 700; font-size: clamp(1.5rem, 2.4vw, 2.25rem); line-height: 1.05; letter-spacing: -0.03em; }
+.lead { font-size: clamp(1.0625rem, 1.25vw, 1.25rem); line-height: 1.5; color: var(--ink-2); max-width: 46ch; }
+.reading { font-stretch: 108%; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.04em; line-height: 0.9; }
 
-/* Architectural subtle film grain & telemetry grid */
-.bg-telemetry-grid {
-  background-image:
-    linear-gradient(to right, rgba(245, 241, 232, 0.035) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(245, 241, 232, 0.035) 1px, transparent 1px);
-  background-size: 48px 48px;
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  min-height: 48px; padding: 0 1.25rem; border-radius: 4px; font-weight: 640; font-size: 0.9375rem;
+  cursor: pointer; white-space: nowrap;
+  transition: background-color 0.18s, color 0.18s, border-color 0.18s, transform 0.12s;
 }
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-ink { background: var(--ink); color: #fff; }
+.btn-ink:hover { background: #2b3438; }
+.btn-line { border: 1px solid var(--line-strong); color: var(--ink); }
+.btn-line:hover { border-color: var(--ink); background: rgb(18 24 27 / 0.05); }
+.btn-paper { background: #fff; color: var(--ink); }
+.btn-paper:hover { background: var(--paper-2); }
+.link { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+.link:hover { text-decoration-thickness: 2px; }
 
-.glass-panel {
-  background: rgba(14, 17, 25, 0.92);
-  border: 1px solid var(--border-subtle);
-}
-
-.ember-glow {
-  box-shadow: 0 0 32px -8px rgba(255, 107, 44, 0.45);
-}
-
-.emerald-glow {
-  box-shadow: 0 0 28px -8px rgba(34, 211, 166, 0.35);
-}
-
-/* Custom subtle scrollbar */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-::-webkit-scrollbar-track {
-  background: #0c0d12;
-}
-
-::-webkit-scrollbar-thumb {
-  background: #272b36;
-  border-radius: 9999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: #3d4354;
-}
-
-@keyframes pulse-ring {
-  0% {
-    transform: scale(0.92);
-    opacity: 0.75;
-  }
-  70% {
-    transform: scale(1.25);
-    opacity: 0;
-  }
-  100% {
-    transform: scale(1.25);
-    opacity: 0;
-  }
-}
-
-.animate-pulse-ring {
-  animation: pulse-ring 2.2s cubic-bezier(0.24, 0, 0.38, 1) infinite;
-}
-
-/* ===== Liquid Glass (nav + story chips) =====
-   Glass lives on a pseudo-element so backdrop-filter never becomes the
-   containing block for fixed/sticky descendants. */
-.liquid-glass-nav {
-  position: sticky;
-  isolation: isolate;
-  background: transparent;
-}
-.liquid-glass-nav::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.015) 55%, rgba(255, 255, 255, 0.03)),
-    rgba(10, 12, 18, 0.58);
-  -webkit-backdrop-filter: blur(16px) saturate(165%);
-  backdrop-filter: blur(16px) saturate(165%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.09),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.04),
-    0 10px 32px -14px rgba(0, 0, 0, 0.7);
-}
-/* Chromium: real refraction via SVG displacement on the backdrop. */
-.liquid-glass-nav.liquid-glass-refract::before {
-  -webkit-backdrop-filter: url(#corso-liquid-glass) blur(10px) saturate(170%);
-  backdrop-filter: url(#corso-liquid-glass) blur(10px) saturate(170%);
-}
-
-.liquid-glass-chip,
-.story-card {
-  background:
-    linear-gradient(160deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.02) 60%),
-    rgba(9, 11, 17, 0.62);
-  -webkit-backdrop-filter: blur(14px) saturate(150%);
-  backdrop-filter: blur(14px) saturate(150%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 18px 48px -20px rgba(0, 0, 0, 0.75);
-}
-
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .liquid-glass-nav::before,
-  .liquid-glass-chip,
-  .story-card {
-    background: rgba(10, 12, 18, 0.94);
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .liquid-glass-nav::before,
-  .liquid-glass-chip,
-  .story-card {
-    background: rgba(10, 12, 18, 0.96);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-}
-
-/* ===== Thermal pour gauge (order tracker) ===== */
-@keyframes corso-wave-drift {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
-}
-.pour-wave {
-  animation: corso-wave-drift 6s linear infinite;
-}
-.pour-wave-slow {
-  animation: corso-wave-drift 11s linear infinite reverse;
-}
-@media (prefers-reduced-motion: reduce) {
-  .pour-wave,
-  .pour-wave-slow {
-    animation: none;
-  }
-}
-
-/* ===== Landing hero: steam + probe pinned to the poster's bowl =====
-   The frame reproduces object-fit: cover / object-position: right using
-   container units, so percentages inside it are percentages of the image. */
-.hero-poster {
-  container-type: size;
-}
-.hero-poster-frame {
-  position: absolute;
-  top: 50%;
-  right: 0;
-  width: max(100cqw, calc(100cqh * 16 / 9));
-  height: max(100cqh, calc(100cqw * 9 / 16));
-  transform: translateY(-50%);
-}
-@media (max-width: 1023px) {
-  /* Mobile frame: keep the bowl (centre ~64% across) in view. */
-  .hero-poster-frame {
-    right: auto;
-    left: 50%;
-    transform: translate(-64%, -50%);
-  }
-}
-
-.hero-steam {
-  position: absolute;
-  left: 52%;
-  top: 14%;
-  width: 22%;
-  height: 34%;
-  pointer-events: none;
-  filter: blur(10px);
-}
-.hero-steam span {
-  position: absolute;
-  bottom: 0;
-  width: 34%;
-  height: 52%;
-  border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(255, 248, 238, 0.85), rgba(255, 248, 238, 0));
-  opacity: 0;
-  animation: hero-steam-rise 6.5s cubic-bezier(0.33, 0, 0.2, 1) infinite;
-  will-change: transform, opacity;
-}
-.hero-steam span:nth-child(1) { left: 6%;  animation-delay: 0s; }
-.hero-steam span:nth-child(2) { left: 30%; animation-delay: 1.3s; animation-duration: 7.4s; }
-.hero-steam span:nth-child(3) { left: 52%; animation-delay: 2.6s; }
-.hero-steam span:nth-child(4) { left: 70%; animation-delay: 3.9s; animation-duration: 7s; }
-.hero-steam span:nth-child(5) { left: 40%; animation-delay: 5.1s; animation-duration: 8s; }
-@keyframes hero-steam-rise {
-  0%   { transform: translate3d(0, 20%, 0) scale(0.55, 0.6); opacity: 0; }
-  18%  { opacity: 0.9; }
-  60%  { transform: translate3d(12%, -95%, 0) scale(1.05, 1.25); opacity: 0.55; }
-  100% { transform: translate3d(-10%, -175%, 0) scale(1.5, 1.6); opacity: 0; }
-}
-
-/* Probe: a thin needle into the broth and a reading that climbs to the dish's
-   real target temperature once, on load. */
-@property --probe-t {
-  syntax: "<integer>";
-  inherits: false;
-  initial-value: 0;
-}
-.hero-probe {
-  position: absolute;
-  left: 70%;
-  top: 35%;
-  display: flex;
-  align-items: flex-start;
-  gap: 0.6rem;
-  opacity: 0;
-  animation: hero-probe-in 0.9s 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
-}
-.hero-probe-needle {
-  width: 2px;
-  height: clamp(40px, 8cqw, 110px);
-  margin-top: 0.4rem;
-  border-radius: 2px;
-  background: linear-gradient(#f5f1e8, #9aa3b5 70%, #ff6b2c);
-  box-shadow: 0 0 10px rgba(255, 107, 44, 0.55);
-  transform: rotate(-12deg);
-  transform-origin: top center;
-}
-.hero-probe-reading {
-  display: grid;
-  gap: 0.1rem;
-  padding: 0.55rem 0.8rem 0.6rem;
-  border-radius: 14px;
-  background: rgba(10, 12, 18, 0.72);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 14px 40px -18px rgba(0, 0, 0, 0.8);
-}
-.hero-probe-value {
-  --probe-t: var(--probe-target, 70);
-  counter-reset: probe var(--probe-t);
-  font: 600 clamp(1.25rem, 2.2cqw, 2rem) / 1 var(--font-space-grotesk), system-ui, sans-serif;
-  color: #ffb08a;
-  font-variant-numeric: tabular-nums;
-  animation: hero-probe-count 1.6s 0.55s cubic-bezier(0.16, 1, 0.3, 1) backwards;
-}
-.hero-probe-value::after {
-  content: counter(probe) "°";
-}
-.hero-probe-unit {
-  font-size: 0.72rem;
-  color: #d2cec2;
-}
-@keyframes hero-probe-count {
-  from { --probe-t: 21; }
-}
-@keyframes hero-probe-in {
-  from { opacity: 0; transform: translateY(10px); }
-  to   { opacity: 1; transform: none; }
-}
-@media (max-width: 1023px) {
-  .hero-probe { left: 69%; top: 27%; }
-  .hero-probe-needle { height: 34px; }
-}
-
-/* One orchestrated arrival: the status line, then the probe. The headline and
-   lead paragraph never start invisible (they are the LCP candidates). */
-.hero-status {
-  animation: hero-probe-in 0.7s 0.1s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
-}
+/* A temperature is always shown the same way: the number beside its own colour. */
+.temp { display: inline-flex; align-items: center; gap: 0.4rem; font-variant-numeric: tabular-nums; font-weight: 640; white-space: nowrap; }
+.temp::before { content: ""; width: 5px; height: 1.1em; background: var(--t, currentColor); box-shadow: 0 0 0 1px rgb(18 24 27 / 0.18); }
 
 @media (prefers-reduced-motion: reduce) {
-  .hero-steam span {
-    animation: none;
-    opacity: 0.45;
-    transform: translate3d(0, -40%, 0) scale(1, 1.2);
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
-  .hero-steam span:nth-child(n + 3) { display: none; }
-  .hero-probe,
-  .hero-status { animation: none; opacity: 1; }
-  .hero-probe-value { animation: none; }
 }

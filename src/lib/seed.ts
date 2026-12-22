@@ -8,11 +8,14 @@ function seedPassword(envKey: string): string {
   return crypto.randomBytes(32).toString("hex");
 }
 
-export async function seedDatabase(db: DbClient): Promise<void> {
+/**
+ * Fills an empty database. On one that is already in use, `refreshCatalogue` rewrites the words on
+ * the menu (never prices, orders or people) so that a copy change here reaches it.
+ */
+export async function seedDatabase(db: DbClient, { refreshCatalogue = false } = {}): Promise<void> {
   const existing = await db.get<{ cnt: number | string }>("SELECT COUNT(*) as cnt FROM restaurants");
-  if (existing && Number(existing.cnt) > 0) {
-    return;
-  }
+  const inUse = Number(existing?.cnt ?? 0) > 0;
+  if (inUse && !refreshCatalogue) return;
 
   const now = new Date();
   const iso = (minutesAgo: number) =>
@@ -93,7 +96,7 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       },
     ];
 
-    for (const u of users) {
+    for (const u of inUse ? [] : users) {
       await insertUser.run(
         u.id,
         u.email,
@@ -116,17 +119,19 @@ export async function seedDatabase(db: DbClient): Promise<void> {
         eta_min, eta_max, delivery_fee_cents, min_order_cents,
         kitchen_lat, kitchen_lng, district, accent_color, thermal_badge, is_open, created_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
-     ON CONFLICT DO NOTHING `);
+     ON CONFLICT (id) DO UPDATE SET
+       cuisine = excluded.cuisine, tagline = excluded.tagline, description = excluded.description,
+       thermal_badge = excluded.thermal_badge `);
 
     const restaurants = [
       {
         id: "rest-kurogane",
         slug: "kurogane-ramen-lab",
         name: "Kurogane Ramen Lab",
-        cuisine: "Japanese Ramen & Izakaya",
-        tagline: "18-hour black garlic tonkotsu sealed at 72°C",
+        cuisine: "Ramen and izakaya",
+        tagline: "18-hour black garlic tonkotsu",
         description:
-          "Precision Japanese broth laboratory combining slow-simmered collagen stocks, hand-cut alkaline noodles, and dual-chamber thermal vaults that keep broth piping hot separate from crisp nori.",
+          "Pork bones simmered for 18 hours, noodles cut by hand each morning, and broth packed apart from the bowl so nothing goes soft on the way.",
         rating: 4.9,
         reviews: 1248,
         etaMin: 18,
@@ -135,18 +140,18 @@ export async function seedDatabase(db: DbClient): Promise<void> {
         minOrder: 1800,
         lat: 40.7391,
         lng: -73.9896,
-        district: "Flatiron District",
+        district: "Flatiron",
         accent: "#ff6b2c",
-        badge: "Dual-Chamber 72°C Broth Lock",
+        badge: "Broth packed separately",
       },
       {
         id: "rest-vulcano",
         slug: "forno-vulcano-900",
         name: "Forno Vulcano 900°",
-        cuisine: "Wood-Fired Neapolitan",
-        tagline: "72-hour fermented sourdough baked in volcanic oak",
+        cuisine: "Neapolitan pizza",
+        tagline: "72-hour sourdough from an oak-fired oven",
         description:
-          "Blistered leopard-spotted Neapolitan pies stretched to order, vented through micro-perforated thermal slate boxes so the cornicione arrives audibly crisp.",
+          "Neapolitan pies stretched to order and blistered over oak. They travel in vented boxes, so the crust still cracks when you fold it.",
         rating: 4.8,
         reviews: 984,
         etaMin: 20,
@@ -155,18 +160,18 @@ export async function seedDatabase(db: DbClient): Promise<void> {
         minOrder: 2000,
         lat: 40.7239,
         lng: -73.9985,
-        district: "SoHo Culinary Row",
+        district: "SoHo",
         accent: "#f5b942",
-        badge: "Active Vent Slate Box",
+        badge: "Vented pizza box",
       },
       {
         id: "rest-kyoto",
         slug: "kyoto-bento-architect",
         name: "Kyoto Bento Architect",
-        cuisine: "Omakase Cold-Chain Sushi",
-        tagline: "Cryo-stabilized nigiri & truffle sashimi flights",
+        cuisine: "Sushi and omakase",
+        tagline: "Nigiri and sashimi, kept at 4 °C",
         description:
-          "Line-caught bluefin and Hokkaido uni delivered inside phase-change cold vaults held strictly at 4.0°C ±0.4°C with continuous gyroscopic level monitoring.",
+          "Line-caught bluefin, Hokkaido uni and warm rice, packed over ice packs and carried flat at 4 °C.",
         rating: 4.95,
         reviews: 862,
         etaMin: 22,
@@ -175,18 +180,18 @@ export async function seedDatabase(db: DbClient): Promise<void> {
         minOrder: 2600,
         lat: 40.7195,
         lng: -74.0089,
-        district: "Tribeca Vault",
+        district: "Tribeca",
         accent: "#3b82f6",
-        badge: "Cryo-Phase 4°C Cert",
+        badge: "Carried at 4 °C",
       },
       {
         id: "rest-brioche",
         slug: "brioche-and-ember",
         name: "Brioche & Ember",
-        cuisine: "Dry-Aged Wagyu Smash",
+        cuisine: "Wagyu smash burgers",
         tagline: "45-day dry-aged brisket smash on cultured butter brioche",
         description:
-          "Double-seared Wagyu crusted patties, aged Comté melt, and smoked black-pepper tallow fries engineered for zero-condensation transit.",
+          "Two thin patties, seared hard, with aged Comté on a buttered bun. Fries come in their own vented sleeve so the steam stays off them.",
         rating: 4.85,
         reviews: 1510,
         etaMin: 15,
@@ -195,18 +200,18 @@ export async function seedDatabase(db: DbClient): Promise<void> {
         minOrder: 1500,
         lat: 40.7421,
         lng: -74.0048,
-        district: "Chelsea Marketline",
+        district: "Chelsea",
         accent: "#ef4444",
-        badge: "Crisp-Vent Burger Pod",
+        badge: "Fries packed separately",
       },
       {
         id: "rest-verde",
         slug: "verde-botanica",
         name: "Verde Botanica",
-        cuisine: "Charred Harvest & Matcha",
+        cuisine: "Vegetables and matcha",
         tagline: "Fire-roasted heirloom bowls & ceremonial Kyoto desserts",
         description:
-          "Wood-charred miso eggplant, crispy farro, tahini citrus emulsion, and small-batch ceremonial Uji matcha desserts with full macro transparency.",
+          "Charred vegetables, crisp grains and lemony tahini, followed by small desserts made with Uji matcha.",
         rating: 4.88,
         reviews: 730,
         etaMin: 16,
@@ -215,9 +220,9 @@ export async function seedDatabase(db: DbClient): Promise<void> {
         minOrder: 1600,
         lat: 40.7336,
         lng: -73.9992,
-        district: "Greenwich Terrace",
+        district: "Greenwich Village",
         accent: "#22d3a6",
-        badge: "Bio-Thermal Plant Fiber",
+        badge: "Plant-fibre bowls",
       },
     ];
 
@@ -252,7 +257,9 @@ export async function seedDatabase(db: DbClient): Promise<void> {
         dietary_tags, allergens, model_3d_type, model_3d_config, modifiers_json,
         is_featured, is_available
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
-     ON CONFLICT DO NOTHING `);
+     ON CONFLICT (id) DO UPDATE SET
+       name = excluded.name, category = excluded.category, description = excluded.description,
+       dietary_tags = excluded.dietary_tags, allergens = excluded.allergens `);
 
     const items = [
       // Kurogane Ramen Lab
@@ -972,12 +979,14 @@ export async function seedDatabase(db: DbClient): Promise<void> {
     const insertPromo = prep(`
       INSERT INTO promo_codes (code, discount_type, discount_value, min_subtotal_cents, description, active)
       VALUES (?, ?, ?, ?, ?, 1)
-     ON CONFLICT DO NOTHING `);
-    await insertPromo.run("CORSO3D", "percent", 20, 1500, "20% off spatial culinary orders over $15");
-    await insertPromo.run("FRESH15", "flat_cents", 1500, 3500, "$15 off orders $35 or more");
-    await insertPromo.run("ZEROFEE", "free_delivery", 0, 1500, "Waived courier delivery fee on orders $15+");
+     ON CONFLICT (code) DO UPDATE SET description = excluded.description `);
+    await insertPromo.run("CORSO3D", "percent", 20, 1500, "20% off orders of $15 or more");
+    await insertPromo.run("FRESH15", "flat_cents", 1500, 3500, "$15 off orders of $35 or more");
+    await insertPromo.run("ZEROFEE", "free_delivery", 0, 1500, "Free delivery on orders of $15 or more");
 
-    // 5. Seed Orders with full 3D Evidence Chains & Telemetry
+    if (inUse) return;
+
+    // 5. Sample orders with their records and readings
     const insertOrder = prep(`
       INSERT INTO orders (
         id, customer_id, restaurant_id, courier_id, status,
@@ -1034,7 +1043,9 @@ export async function seedDatabase(db: DbClient): Promise<void> {
           seq: ev.seq,
           stage: ev.stage,
           title: ev.title,
+          detail: ev.detail,
           actorRole: ev.actorRole,
+          actorName: ev.actorName,
           tempC: ev.tempC,
           tiltDeg: ev.tiltDeg,
           sealStatus: ev.sealStatus,
@@ -1132,8 +1143,8 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       {
         seq: 1,
         stage: "PLACED",
-        title: "Encrypted Order Initialized",
-        detail: "Payment tokenized (•••• 4242), delivery OTP generated, and thermal twin allocated.",
+        title: "Order placed",
+        detail: "The kitchen has your order.",
         actorRole: "customer",
         actorName: "Maya Lin",
         tempC: 22.0,
@@ -1146,8 +1157,8 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       {
         seq: 2,
         stage: "CONFIRMED",
-        title: "Kitchen Station Accepted",
-        detail: "Kurogane Ramen Lab assigned Prep Bay #04 and initialized broth heater.",
+        title: "Accepted",
+        detail: "Chef Kenji has your order and the broth is heating.",
         actorRole: "merchant",
         actorName: "Chef Kenji Sato",
         tempC: 66.2,
@@ -1160,8 +1171,8 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       {
         seq: 3,
         stage: "PREPARING",
-        title: "18-Hour Broth & Chashu Sear",
-        detail: "Core broth measured at 71.2°C; alkaline noodles par-boiled for 95s to prevent over-steeping.",
+        title: "Cooking",
+        detail: "The broth is at 71.2 °C. The noodles come out a little early, so they are right when you open the box.",
         actorRole: "merchant",
         actorName: "Chef Kenji Sato",
         tempC: 71.2,
@@ -1174,8 +1185,8 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       {
         seq: 4,
         stage: "QUALITY_SEALED",
-        title: "Smart Tamper Seal SEAL-94F2 Locked",
-        detail: "Dual-chamber thermal pod locked; cryptographic NFC seal verified intact.",
+        title: "Sealed",
+        detail: "Broth and noodles packed apart, box closed with seal SEAL-94F2.",
         actorRole: "merchant",
         actorName: "Chef Kenji Sato",
         tempC: 70.1,
@@ -1188,8 +1199,8 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       {
         seq: 5,
         stage: "PICKED_UP",
-        title: "Courier Custody Transfer Verified",
-        detail: "Marco Vance scanned SEAL-94F2 into stabilized thermal carrier #CR-118.",
+        title: "Picked up",
+        detail: "Marco checked the seal and set off.",
         actorRole: "courier",
         actorName: "Marco Vance",
         tempC: 69.3,
@@ -1202,8 +1213,8 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       {
         seq: 6,
         stage: "IN_TRANSIT",
-        title: "Midtown-SoHo Vector Active (68%)",
-        detail: "Moving south on Broadway Corridor; gyro tilt steady under 2.4°; zero shock spikes.",
+        title: "On the way",
+        detail: "Heading south on Broadway. The box has stayed level and has not been knocked.",
         actorRole: "courier",
         actorName: "Marco Vance",
         tempC: 68.4,
@@ -1292,8 +1303,8 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       {
         seq: 1,
         stage: "PLACED",
-        title: "Encrypted Order Initialized",
-        detail: "Wallet pay verified; sourdough allocation locked.",
+        title: "Order placed",
+        detail: "The kitchen has your order.",
         actorRole: "customer",
         actorName: "Maya Lin",
         tempC: 24.0,
@@ -1306,8 +1317,8 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       {
         seq: 2,
         stage: "CONFIRMED",
-        title: "Oak Deck Oven Queued",
-        detail: "Forno Vulcano 900° accepted ticket #V-19.",
+        title: "Accepted",
+        detail: "Your pizza is next for the oven.",
         actorRole: "merchant",
         actorName: "Chef Kenji Sato",
         tempC: 45.0,
@@ -1320,8 +1331,8 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       {
         seq: 3,
         stage: "PREPARING",
-        title: "90-Second Volcanic Oak Bake",
-        detail: "Leopard-spotted cornicione emerging from 465°C oak deck.",
+        title: "Cooking",
+        detail: "Ninety seconds in a 465 °C wood oven.",
         actorRole: "merchant",
         actorName: "Chef Kenji Sato",
         tempC: 67.8,
@@ -1424,8 +1435,8 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       {
         seq: 1,
         stage: "PLACED",
-        title: "Encrypted Cold-Chain Order Created",
-        detail: "Cryo-phase vault requested at 4.1°C target.",
+        title: "Order placed",
+        detail: "The kitchen has your order, to be kept at 4 °C.",
         actorRole: "customer",
         actorName: "Maya Lin",
         tempC: 4.5,
@@ -1438,8 +1449,8 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       {
         seq: 2,
         stage: "PREPARING",
-        title: "Omakase Plated & Chilled",
-        detail: "Bluefin otoro and uni plated on hinoki tray.",
+        title: "Cooking",
+        detail: "The fish is cut and laid on a cypress tray.",
         actorRole: "merchant",
         actorName: "Chef Kenji Sato",
         tempC: 4.0,
@@ -1452,8 +1463,8 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       {
         seq: 3,
         stage: "QUALITY_SEALED",
-        title: "Cryo Seal SEAL-77A8 Engaged",
-        detail: "Phase-change cold pack stabilized chamber at 4.1°C.",
+        title: "Sealed",
+        detail: "Packed on ice at 4.1 °C, box closed with seal SEAL-77A8.",
         actorRole: "merchant",
         actorName: "Chef Kenji Sato",
         tempC: 4.1,
@@ -1466,8 +1477,8 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       {
         seq: 4,
         stage: "IN_TRANSIT",
-        title: "Tribeca to SoHo Cryo Transit",
-        detail: "Zero-tilt gimbal stabilized sushi tray throughout transit.",
+        title: "On the way",
+        detail: "Riding from Tribeca to SoHo with the tray level.",
         actorRole: "courier",
         actorName: "Marco Vance",
         tempC: 4.2,
@@ -1480,8 +1491,8 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       {
         seq: 5,
         stage: "ARRIVING",
-        title: "Courier Entered Drop Geofence",
-        detail: "Arrived within 12m of 420 Mercer Terrace; OTP challenge ready.",
+        title: "Arriving",
+        detail: "Marco is outside 420 Mercer Terrace.",
         actorRole: "courier",
         actorName: "Marco Vance",
         tempC: 4.2,
@@ -1494,8 +1505,8 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       {
         seq: 6,
         stage: "DELIVERED",
-        title: "3D LiDAR PoD Captured & OTP Verified",
-        detail: "OTP 6104 matched; 3D drop-zone bounding box confirmed upright on porch.",
+        title: "Delivered",
+        detail: "The code matched and the box was handed over with its seal unbroken.",
         actorRole: "courier",
         actorName: "Marco Vance",
         tempC: 4.2,
@@ -1550,7 +1561,7 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       "active",
       "normal",
       null,
-      "CORSO AI Culinary & Dispatch Concierge",
+      "Your orders and the menu",
       null,
       iso(25),
       iso(2)
@@ -1560,13 +1571,13 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       "thr-ai-welcome",
       "ai",
       null,
-      "CORSO AI Concierge",
-      "Welcome back, Maya. Your Kurogane Ramen Lab order (`ORD-2026-9041`) is currently **IN_TRANSIT** at **68.4°C** with smart seal `SEAL-94F2` intact. Ask me about live telemetry, allergen breakdowns, promo codes, 3D dish pairings, or tap **Escalate to Human** anytime.",
+      "CORSO assistant",
+      "Welcome back, Maya. Your ramen is on its way at 68.4 °C and the seal is unbroken. Ask me about the order, what is in a dish, or for a person to talk to.",
       JSON.stringify([
         {
           type: "order_card",
-          title: "ORD-2026-9041 • In Transit (6 min ETA)",
-          subtitle: "Kurogane Ramen Lab • 68.4°C Thermal Lock",
+          title: "Kurogane Black Garlic Tonkotsu",
+          subtitle: "On the way, 68.4 °C, about 6 minutes",
           data: { orderId: ord1, status: "IN_TRANSIT", tempC: 68.4, progressPct: 68 },
         },
       ]),
@@ -1582,8 +1593,8 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       "assigned_human",
       "high",
       "usr-agent-1",
-      "Concierge lobby access note for ORD-2026-9041",
-      "AI Escalation Brief: Customer requested concierge lobby shelf coordination with courier Marco Vance for active ramen delivery ORD-2026-9041 (68.4°C, SEAL-94F2 intact).",
+      "The buzzer in my building is slow",
+      "Maya would like Marco to call or use the shelf in the lobby, because the buzzer is slow. The ramen is on the way at 68.4 °C, seal unbroken.",
       iso(12),
       iso(4)
     );
@@ -1592,8 +1603,8 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       "thr-human-concierge",
       "system",
       null,
-      "CORSO Dispatch System",
-      "Ticket escalated to Live Human Support Queue with full 3D thermal telemetry & order context attached.",
+      "CORSO",
+      "Passed to our support team, with your order attached.",
       JSON.stringify([]),
       0,
       iso(12)
@@ -1604,7 +1615,7 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       "customer",
       "usr-customer-1",
       "Maya Lin",
-      "Hi! Our building intercom sometimes delays buzzing—can you let Marco know to call my cell or use the concierge shelf by the marble pillar?",
+      "Hi! The buzzer in our building is slow. Can you ask Marco to call me, or leave it on the shelf by the marble pillar?",
       JSON.stringify([]),
       0,
       iso(11)
@@ -1614,13 +1625,13 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       "thr-human-concierge",
       "human_agent",
       "usr-agent-1",
-      "Elena Rostova (Senior Dispatch)",
-      "Hi Maya! Elena here—I just messaged Marco directly and pinned the concierge marble pillar drop-zone note onto his courier HUD. He's 6 minutes away and your broth is holding steady at 68.4°C.",
+      "Elena Rostova",
+      "Hi Maya, Elena here. I have just told Marco about the shelf by the pillar. He is 6 minutes away and your broth is at 68.4 °C.",
       JSON.stringify([
         {
           type: "evidence_snapshot",
-          title: "Live Thermal Custody Snapshot • SEAL-94F2",
-          subtitle: "68.4°C Core • Tilt 1.7° • Hash Verified",
+          title: "Latest reading, ORD-2026-9041",
+          subtitle: "68.4 °C, tilted 1.7°, seal SEAL-94F2",
           data: { orderId: ord1, sealCode: "SEAL-94F2", tempC: 68.4 },
         },
       ]),
@@ -1632,8 +1643,8 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       "thr-human-concierge",
       "human_agent",
       "usr-agent-1",
-      "Elena Rostova (Internal)",
-      "Courier Marco confirmed via dispatch radio he sees the concierge instruction.",
+      "Elena Rostova",
+      "Marco has read the note about the shelf.",
       JSON.stringify([]),
       1,
       iso(4)
@@ -1652,7 +1663,7 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       ord1,
       "127.0.0.1",
       "success",
-      "SHA-256 chain-of-custody established for ORD-2026-9041",
+      "Started the delivery record for ORD-2026-9041",
       iso(21)
     );
     await insertAudit.run(
@@ -1663,7 +1674,7 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       ord1,
       "127.0.0.1",
       "success",
-      "Courier Marco Vance verified smart seal SEAL-94F2",
+      "Marco Vance checked seal SEAL-94F2",
       iso(8)
     );
     await insertAudit.run(
@@ -1674,7 +1685,7 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       ord3,
       "127.0.0.1",
       "success",
-      "OTP handshake and 3D drop-zone proof archived for ORD-2026-8994",
+      "Code matched and handover saved for ORD-2026-8994",
       iso(135)
     );
   });

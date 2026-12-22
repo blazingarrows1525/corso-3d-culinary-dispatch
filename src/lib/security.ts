@@ -117,7 +117,9 @@ export interface EvidenceHashInput {
   seq: number;
   stage: string;
   title: string;
+  detail: string;
   actorRole: string;
+  actorName: string;
   tempC: number;
   tiltDeg: number;
   sealStatus: string;
@@ -126,51 +128,47 @@ export interface EvidenceHashInput {
   prevHash: string;
 }
 
-export function computeEvidenceHash(input: EvidenceHashInput): string {
-  const { evidenceSecret } = getRuntimeSecrets();
-  const canonical = [
-    input.orderId,
-    String(input.seq),
-    input.stage,
-    input.title,
-    input.actorRole,
-    input.tempC.toFixed(2),
-    input.tiltDeg.toFixed(2),
-    input.sealStatus,
-    input.evidenceType,
-    input.createdAt,
-    input.prevHash,
-  ].join("|");
-  return crypto.createHmac("sha256", evidenceSecret).update(canonical, "utf8").digest("hex");
+const signEvidence = (text: string) =>
+  crypto.createHmac("sha256", getRuntimeSecrets().evidenceSecret).update(text, "utf8").digest("hex");
+
+/** Signs everything a customer can read about a step, together with the signature of the step before. */
+export function computeEvidenceHash(e: EvidenceHashInput): string {
+  return signEvidence(
+    JSON.stringify([
+      e.orderId, e.seq, e.stage, e.title, e.detail, e.actorRole, e.actorName,
+      e.tempC.toFixed(2), e.tiltDeg.toFixed(2), e.sealStatus, e.evidenceType, e.createdAt, e.prevHash,
+    ])
+  );
+}
+
+/** Steps signed before 22 December 2026 left out `detail` and `actorName`. New steps never match this. */
+function legacyEvidenceHash(e: EvidenceHashInput): string {
+  return signEvidence(
+    [
+      e.orderId, e.seq, e.stage, e.title, e.actorRole,
+      e.tempC.toFixed(2), e.tiltDeg.toFixed(2), e.sealStatus, e.evidenceType, e.createdAt, e.prevHash,
+    ].join("|")
+  );
+}
+
+export const CHAIN_START = "GENESIS_00000000000000000000000000000000";
+
+/** One answer per step, in order: is it unedited, and does it follow the step before it? */
+export function checkEvidenceChain(events: OrderEvidenceEvent[]): boolean[] {
+  let prev = CHAIN_START;
+  return [...events]
+    .sort((a, b) => a.seq - b.seq)
+    .map((ev) => {
+      const ok =
+        ev.prevHash === prev &&
+        [computeEvidenceHash(ev), legacyEvidenceHash(ev)].some((h) => safeEqualString(h, ev.eventHash));
+      prev = ev.eventHash;
+      return ok;
+    });
 }
 
 export function verifyEvidenceChain(events: OrderEvidenceEvent[]): boolean {
-  if (events.length === 0) return false;
-  const sorted = [...events].sort((a, b) => a.seq - b.seq);
-  let expectedPrev = "GENESIS_00000000000000000000000000000000";
-  for (const ev of sorted) {
-    if (ev.prevHash !== expectedPrev) return false;
-    const recomputed = computeEvidenceHash({
-      orderId: ev.orderId,
-      seq: ev.seq,
-      stage: ev.stage,
-      title: ev.title,
-      actorRole: ev.actorRole,
-      tempC: ev.tempC,
-      tiltDeg: ev.tiltDeg,
-      sealStatus: ev.sealStatus,
-      evidenceType: ev.evidenceType,
-      createdAt: ev.createdAt,
-      prevHash: ev.prevHash,
-    });
-    const a = Buffer.from(ev.eventHash, "utf8");
-    const b = Buffer.from(recomputed, "utf8");
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-      return false;
-    }
-    expectedPrev = ev.eventHash;
-  }
-  return true;
+  return events.length > 0 && checkEvidenceChain(events).every(Boolean);
 }
 
 export function safeEqualString(a: string, b: string): boolean {
