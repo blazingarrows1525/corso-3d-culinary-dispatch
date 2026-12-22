@@ -1,34 +1,34 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import {
-  ArrowRight,
-  Box,
-  Headphones,
-  KeyRound,
-  Loader2,
-  Lock,
-  ShieldCheck,
-  Thermometer,
-  Truck,
-} from "lucide-react";
+import { CityMap } from "@/components/city/CityMap";
+import type { CityPin } from "@/components/city/CityScene";
+import { SignInPrompt } from "@/components/layout/SignInPrompt";
+import { Temp } from "@/components/marketplace/DishCard";
 import { useCorso } from "@/components/providers/CorsoProvider";
-import type { DistrictStatNode } from "@/components/three/SpatialOpsScene3D";
+import { STATUS_LABEL, isActive } from "@/lib/order-status";
+import { money } from "@/lib/photos";
 import type { OrderRecord, OrderStatus } from "@/lib/types";
 
-const LazySpatialOpsScene3D = dynamic(
-  () => import("@/components/three/SpatialOpsScene3D").then((m) => m.SpatialOpsScene3D),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="h-[340px] w-full rounded-2xl border border-white/10 bg-[#0c0e14] flex items-center justify-center font-mono-tech text-xs text-[#22d3a6]">
-        Loading Geographic 3D Observatory...
-      </div>
-    ),
-  }
-);
+interface DistrictStatNode {
+  restaurantId: string;
+  name: string;
+  district: string;
+  lat: number;
+  lng: number;
+}
+
+/** What each role may do next with an order. */
+const NEXT: Partial<Record<OrderStatus, { to: OrderStatus; label: string; by: "merchant" | "courier" }>> = {
+  PLACED: { to: "CONFIRMED", label: "Accept", by: "merchant" },
+  CONFIRMED: { to: "PREPARING", label: "Start cooking", by: "merchant" },
+  PREPARING: { to: "QUALITY_SEALED", label: "Seal the box", by: "merchant" },
+  QUALITY_SEALED: { to: "PICKED_UP", label: "Pick up", by: "courier" },
+  PICKED_UP: { to: "IN_TRANSIT", label: "Start riding", by: "courier" },
+  IN_TRANSIT: { to: "ARRIVING", label: "Arriving", by: "courier" },
+  ARRIVING: { to: "DELIVERED", label: "Hand over", by: "courier" },
+};
 
 interface OpsOverviewPayload {
   role: string;
@@ -44,7 +44,7 @@ interface OpsOverviewPayload {
 }
 
 export default function OpsPortalPage() {
-  const { user, refreshUser } = useCorso();
+  const { user, authLoading } = useCorso();
   const [data, setData] = useState<OpsOverviewPayload | null>(null);
   const [loadedStaffId, setLoadedStaffId] = useState<string | null>(null);
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
@@ -84,18 +84,6 @@ export default function OpsPortalPage() {
     };
   }, [isStaff, user]);
 
-  const handleSandboxCourierLogin = async () => {
-    setStatusMsg(null);
-    const res = await fetch("/api/auth/demo", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ role: "courier" }),
-    });
-    if (res.ok) {
-      await refreshUser();
-    }
-  };
-
   const handleTransition = async (orderId: string, targetStage: OrderStatus) => {
     setBusyOrderId(orderId);
     setStatusMsg(null);
@@ -121,305 +109,144 @@ export default function OpsPortalPage() {
       const json = await res.json();
       if (!res.ok) {
         setData(snapshot);
-        setStatusMsg(json.error || "Stage transition denied (rolled back)");
+        setStatusMsg(json.error || "That change was refused, so nothing moved");
       } else {
-        setStatusMsg(`Updated ${orderId} → ${json.order.status}`);
+        setStatusMsg(`${orderId} is now ${STATUS_LABEL[json.order.status as OrderStatus].toLowerCase()}`);
         await loadOverview();
       }
     } catch {
       setData(snapshot);
-      setStatusMsg("Network error — optimistic stage change rolled back");
+      setStatusMsg("The network dropped, so nothing moved");
     } finally {
       setBusyOrderId(null);
     }
   };
 
-  if (!isStaff) {
+  if (!isStaff || !user) {
     return (
-      <div className="mx-auto max-w-3xl px-4 py-14 text-center space-y-6">
-        <div className="mx-auto w-fit rounded-2xl border border-[#ff6b2c]/40 bg-[#ff6b2c]/10 p-4 text-[#ff6b2c]">
-          <Lock className="h-8 w-8" />
-        </div>
-        <div className="space-y-2">
-          <h1 className="font-display text-3xl font-semibold text-[#f5f1e8]">
-            Operations, Kitchen & Courier Command (RBAC Protected)
-          </h1>
-          <p className="text-sm text-[#b7b3a8]">
-            Customers cannot mutate kitchen or courier dispatch states. Authenticate
-            as Merchant, Courier, Support Agent, or Admin to operate the live
-            pipeline and 3D Spatial City Observatory.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap justify-center gap-3">
-          <button
-            type="button"
-            onClick={handleSandboxCourierLogin}
-            className="rounded-2xl border border-[#22d3a6]/40 bg-[#22d3a6]/12 px-5 py-3.5 flex items-center gap-2.5 text-sm font-semibold text-[#22d3a6] hover:bg-[#22d3a6]/20 cursor-pointer min-h-[46px]"
-          >
-            <Truck className="h-4 w-4" />
-            <span>Try Sandboxed Courier Dispatch Demo</span>
-          </button>
-          <Link
-            href="/auth"
-            className="rounded-2xl bg-[#ff6b2c] px-5 py-3.5 inline-flex items-center gap-2 text-sm font-semibold text-[#08090c] hover:bg-[#ff7f47] min-h-[46px]"
-          >
-            <KeyRound className="h-4 w-4" />
-            <span>Sign In with Operator Credentials</span>
-          </Link>
-        </div>
+      <div className="wrap grid gap-12 py-16 lg:grid-cols-[1fr_1.1fr] lg:items-center lg:py-24">
+        {authLoading ? (
+          <h1 className="title-lg">Operations</h1>
+        ) : (
+          <SignInPrompt title="Run the evening from a map" role="courier" demoLabel="Try it as a rider">
+            <p>
+              Kitchens accept and seal orders here, riders move them, and everyone sees the same live map of Manhattan.
+              Customer accounts can&rsquo;t change anything on this page.
+            </p>
+          </SignInPrompt>
+        )}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/food/rider-day-1200.webp" srcSet="/food/rider-day-640.webp 640w, /food/rider-day-1200.webp 1200w" sizes="(min-width: 1024px) 48vw, 92vw" alt="A bicycle courier with an insulated box riding down a narrow street" width={1200} height={800} className="w-full rounded-lg object-cover" />
       </div>
     );
   }
 
-  return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <span className="font-mono-tech text-[11px] uppercase tracking-[0.22em] text-[#ff6b2c]">
-            Authenticated Role: {user?.role.replace("_", " ")} • {user?.name}
-          </span>
-          <h1 className="mt-1 font-display text-3xl font-semibold text-[#f5f1e8]">
-            Spatial Ops & Kitchen/Courier Dispatch Console
-          </h1>
-        </div>
+  const active = data?.orders.filter((o) => isActive(o.status)) ?? [];
+  const pins: CityPin[] = [
+    ...(data?.districtStats ?? []).map((d) => ({ id: d.restaurantId, lat: d.lat, lng: d.lng, label: d.name })),
+    ...active.slice(0, 6).map((o) => ({ id: o.id, lat: o.deliveryLat, lng: o.deliveryLng, label: o.id.replace("ORD-", ""), tone: "door" as const })),
+  ];
+  const ride = active.find((o) => ["PICKED_UP", "IN_TRANSIT", "ARRIVING"].includes(o.status));
 
-        <div className="flex flex-wrap gap-2">
-          <Link
-            href="/agent-console"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#22d3a6]/40 bg-[#22d3a6]/12 px-4 py-2.5 text-xs font-semibold text-[#22d3a6]"
-          >
-            <Headphones className="h-4 w-4" />
-            <span>Human Agent Console</span>
+  return (
+    <div className="pb-20">
+      <div className="wrap flex flex-wrap items-end justify-between gap-4 py-10">
+        <h1 className="title-xl">Operations</h1>
+        <div className="flex flex-wrap gap-3">
+          <Link href="/agent-console" className="btn btn-line">
+            Support desk
           </Link>
-          <button
-            type="button"
-            onClick={loadOverview}
-            className="rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs text-[#f5f1e8] cursor-pointer"
-          >
-            Refresh Telemetry
+          <button type="button" onClick={loadOverview} className="btn btn-line">
+            Refresh
           </button>
         </div>
       </div>
 
       {loading || !data ? (
-        <div className="py-16 flex justify-center text-sm text-[#b7b3a8]">
-          <Loader2 className="h-5 w-5 animate-spin mr-2" />
-          Loading 3D spatial operations observatory...
-        </div>
+        <p role="status" className="wrap min-h-[60vh] text-ink-2">
+          Loading the evening
+        </p>
       ) : (
         <>
-          {/* KPIs */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4">
-              <div className="font-mono-tech text-[10px] uppercase text-[#b0aca0]">
-                Active Deliveries
-              </div>
-              <div className="mt-1 font-mono-tech text-2xl font-bold text-[#ff6b2c]">
-                {data.kpis.activeOrders}
-              </div>
-            </div>
-            <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4">
-              <div className="font-mono-tech text-[10px] uppercase text-[#b0aca0]">
-                Gross Volume
-              </div>
-              <div className="mt-1 font-mono-tech text-2xl font-bold text-[#f5f1e8]">
-                ${(data.kpis.grossRevenueCents / 100).toFixed(2)}
-              </div>
-            </div>
-            <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4">
-              <div className="font-mono-tech text-[10px] uppercase text-[#b0aca0]">
-                Open Human Tickets
-              </div>
-              <div className="mt-1 font-mono-tech text-2xl font-bold text-[#22d3a6]">
-                {data.kpis.openHumanTickets}
-              </div>
-            </div>
-            <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4">
-              <div className="font-mono-tech text-[10px] uppercase text-[#b0aca0]">
-                SHA-256 Chain Integrity
-              </div>
-              <div className="mt-1 font-mono-tech text-2xl font-bold text-[#22d3a6]">
-                {data.kpis.chainVerifiedPct}%
-              </div>
-            </div>
-          </div>
+          <CityMap
+            className="h-[62svh] min-h-[420px]"
+            pins={pins}
+            from={ride ? [ride.kitchenLat, ride.kitchenLng] : undefined}
+            to={ride ? [ride.deliveryLat, ride.deliveryLng] : undefined}
+            progress={ride ? Math.max(0, (ride.progressPct - 50) / 48) : 0}
+            tempAt={ride ? () => ride.currentTempC : undefined}
+            label="3D operations map"
+            description={`${data.districtStats.length} kitchens and ${active.length} active orders. ${data.districtStats
+              .map((d) => `${d.name} at ${d.lat.toFixed(4)}, ${d.lng.toFixed(4)}`)
+              .join("; ")}.`}
+          />
 
-          {/* 3D Spatial Observatory */}
-          <div className="rounded-3xl border border-white/12 bg-[#0c0e14] p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <span className="font-mono-tech text-[10px] uppercase tracking-wider text-[#22d3a6]">
-                  Live 3D District Dispatch Matrix
-                </span>
-                <h2 className="font-display text-xl font-semibold text-[#f5f1e8]">
-                  3D City Order Density & Thermal Hubs
-                </h2>
+          <dl className="wrap grid grid-cols-2 gap-x-6 gap-y-8 border-b border-line py-10 lg:grid-cols-4">
+            {[
+              ["On the way", String(data.kpis.activeOrders)],
+              ["Taken so far", money(data.kpis.grossRevenueCents)],
+              ["Waiting for support", String(data.kpis.openHumanTickets)],
+              ["Records intact", `${data.kpis.chainVerifiedPct}%`],
+            ].map(([k, v]) => (
+              <div key={k}>
+                <dt className="text-ink-2">{k}</dt>
+                <dd className="reading mt-2 text-[clamp(2rem,4vw,3.75rem)]">{v}</dd>
               </div>
-              <span className="font-mono-tech text-[11px] text-[#b7b3a8]">
-                Drag to Orbit • {data.districtStats.length} Active Hubs
-              </span>
-            </div>
-            <LazySpatialOpsScene3D
-              districts={data.districtStats}
-              activeOrders={data.orders.filter(
-                (o) => !["DELIVERED", "CANCELLED"].includes(o.status)
-              )}
-              heightClass="h-[340px]"
-            />
-          </div>
+            ))}
+          </dl>
 
-          {statusMsg && (
-            <div className="rounded-xl border border-[#22d3a6]/40 bg-[#22d3a6]/10 px-4 py-2.5 text-xs text-[#22d3a6]">
-              {statusMsg}
-            </div>
-          )}
-
-          {/* Live Order Dispatch Queue */}
-          <div className="space-y-4">
-            <h2 className="font-display text-2xl font-semibold text-[#f5f1e8]">
-              Kitchen & Courier Order Pipeline ({data.orders.length})
+          <section className="wrap pt-12" aria-labelledby="queue-title">
+            <h2 id="queue-title" className="title-lg mb-6">
+              {data.orders.length} orders
             </h2>
-
-            <div className="grid gap-4">
+            <p role="status" className={statusMsg ? "mb-6 rounded-lg bg-ink/8 px-4 py-3 font-medium" : "sr-only"}>
+              {statusMsg}
+            </p>
+            <ul className="border-t border-line">
               {data.orders.map((order) => {
-                const isBusy = busyOrderId === order.id;
-                const canMerchant =
-                  user?.role === "merchant" || user?.role === "admin";
-                const canCourier =
-                  user?.role === "courier" || user?.role === "admin";
-
+                const step = NEXT[order.status];
+                const allowed = step && (user.role === "admin" || user.role === step.by);
                 return (
-                  <div
-                    key={order.id}
-                    className="rounded-2xl border border-white/10 bg-[#11131a] p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-                  >
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <span className="font-mono-tech text-sm font-bold text-[#f5f1e8]">
-                          {order.id}
-                        </span>
-                        <span className="rounded-full border border-[#ff6b2c]/40 bg-[#ff6b2c]/12 px-2.5 py-0.5 font-mono-tech text-[10px] text-[#ff6b2c]">
-                          {order.status}
-                        </span>
-                        <span className="inline-flex items-center gap-1 font-mono-tech text-[11px] text-[#22d3a6]">
-                          <Thermometer className="h-3.5 w-3.5" />
-                          {order.currentTempC}°C
-                        </span>
-                        <span className="inline-flex items-center gap-1 font-mono-tech text-[11px] text-[#b7b3a8]">
-                          <ShieldCheck className="h-3.5 w-3.5 text-[#22d3a6]" />
-                          {order.sealCode}
-                        </span>
-                      </div>
-                      <div className="text-xs text-[#b7b3a8]">
-                        {order.restaurantName} → {order.deliveryAddress} (
-                        {order.dropZoneType})
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      {canMerchant && order.status === "PLACED" && (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleTransition(order.id, "CONFIRMED")}
-                          className="rounded-xl bg-[#f5b942] px-3.5 py-2 text-xs font-semibold text-[#08090c] cursor-pointer"
-                        >
-                          Confirm Kitchen
+                  <li key={order.id} className="grid gap-4 border-b border-line py-5 lg:grid-cols-[8rem_1fr_auto] lg:items-center">
+                    <span className="flex items-center gap-4 lg:block lg:space-y-1">
+                      <strong className="block">{STATUS_LABEL[order.status]}</strong>
+                      <Temp c={order.currentTempC} />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block font-semibold">
+                        {order.restaurantName} to {order.deliveryAddress}
+                      </span>
+                      <span className="block text-sm text-ink-2">
+                        {order.id}, seal {order.sealCode}
+                      </span>
+                    </span>
+                    <span className="flex flex-wrap items-center gap-3">
+                      {allowed && order.status === "ARRIVING" && (
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          aria-label={`Delivery code for ${order.id}`}
+                          placeholder="Code"
+                          value={otpInputs[order.id] || ""}
+                          onChange={(e) => setOtpInputs((p) => ({ ...p, [order.id]: e.target.value }))}
+                          className="min-h-12 w-28 rounded-lg border border-line-strong bg-card px-3 tabular-nums"
+                        />
+                      )}
+                      {allowed && step && (
+                        <button type="button" disabled={busyOrderId === order.id} onClick={() => handleTransition(order.id, step.to)} className="btn btn-ink">
+                          {step.label}
                         </button>
                       )}
-                      {canMerchant && order.status === "CONFIRMED" && (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleTransition(order.id, "PREPARING")}
-                          className="rounded-xl bg-[#ff6b2c] px-3.5 py-2 text-xs font-semibold text-[#08090c] cursor-pointer"
-                        >
-                          Start Prep
-                        </button>
-                      )}
-                      {canMerchant && order.status === "PREPARING" && (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() =>
-                            handleTransition(order.id, "QUALITY_SEALED")
-                          }
-                          className="rounded-xl bg-[#22d3a6] px-3.5 py-2 text-xs font-semibold text-[#08090c] cursor-pointer"
-                        >
-                          Lock NFC Seal
-                        </button>
-                      )}
-                      {canCourier && order.status === "QUALITY_SEALED" && (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleTransition(order.id, "PICKED_UP")}
-                          className="rounded-xl bg-[#3b82f6] px-3.5 py-2 text-xs font-semibold text-white cursor-pointer"
-                        >
-                          Courier Pickup
-                        </button>
-                      )}
-                      {canCourier && order.status === "PICKED_UP" && (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleTransition(order.id, "IN_TRANSIT")}
-                          className="rounded-xl bg-[#3b82f6] px-3.5 py-2 text-xs font-semibold text-white cursor-pointer"
-                        >
-                          Start 3D Transit
-                        </button>
-                      )}
-                      {canCourier && order.status === "IN_TRANSIT" && (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleTransition(order.id, "ARRIVING")}
-                          className="rounded-xl bg-[#f5b942] px-3.5 py-2 text-xs font-semibold text-[#08090c] cursor-pointer"
-                        >
-                          Enter Drop Geofence
-                        </button>
-                      )}
-                      {canCourier && order.status === "ARRIVING" && (
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            type="text"
-                            maxLength={6}
-                            placeholder="6-digit OTP"
-                            value={otpInputs[order.id] || ""}
-                            onChange={(e) =>
-                              setOtpInputs((p) => ({
-                                ...p,
-                                [order.id]: e.target.value,
-                              }))
-                            }
-                            className="w-28 rounded-xl border border-white/20 bg-black/40 px-2.5 py-2 font-mono-tech text-xs text-[#f5f1e8]"
-                          />
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => handleTransition(order.id, "DELIVERED")}
-                            className="rounded-xl bg-[#22d3a6] px-3.5 py-2 text-xs font-semibold text-[#08090c] cursor-pointer"
-                          >
-                            Verify & PoD
-                          </button>
-                        </div>
-                      )}
-
-                      <Link
-                        href={`/orders/${order.id}`}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs text-[#f5f1e8] hover:bg-white/10"
-                      >
-                        <Box className="h-3.5 w-3.5 text-[#ff6b2c]" />
-                        <span>3D Twin</span>
-                        <ArrowRight className="h-3 w-3" />
+                      <Link href={`/orders/${order.id}`} prefetch={false} className="btn btn-line">
+                        Open
                       </Link>
-                    </div>
-                  </div>
+                    </span>
+                  </li>
                 );
               })}
-            </div>
-          </div>
+            </ul>
+          </section>
         </>
       )}
     </div>

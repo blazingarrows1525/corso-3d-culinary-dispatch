@@ -30,13 +30,13 @@ export default function SupportHubPage() {
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <span className="font-mono-tech text-[11px] uppercase tracking-[0.22em] text-[#22d3a6]">
+          <span className="font-mono-tech text-xs text-ok">
             Unified Dual-Channel Support Architecture
           </span>
-          <h1 className="mt-1 font-display text-3xl font-semibold text-[#f5f1e8]">
+          <h1 className="mt-1 font-display text-3xl font-semibold text-ink">
             AI Concierge & Live Human Specialist Desk
           </h1>
-          <p className="mt-1 text-sm text-[#b7b3a8]">
+          <p className="mt-1 text-sm text-ink-2">
             Switch seamlessly between instant AI order/menu intelligence and live
             human dispatch support with real-time SSE updates.
           </p>
@@ -44,7 +44,7 @@ export default function SupportHubPage() {
 
         <Link
           href="/agent-console"
-          className="inline-flex items-center gap-2 rounded-xl border border-[#22d3a6]/40 bg-[#22d3a6]/12 px-4 py-2.5 text-xs font-semibold text-[#22d3a6] hover:bg-[#22d3a6]/20 min-h-[42px]"
+          className="inline-flex items-center gap-2 rounded-xl border border-ok/40 bg-ok/10 px-4 py-2.5 text-xs font-semibold text-ok hover:bg-ok/10 min-h-[42px]"
         >
           <Headphones className="h-4 w-4" />
           <span>Open Human Agent Workbench</span>
@@ -54,18 +54,18 @@ export default function SupportHubPage() {
 
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Main Dual Chat */}
-        <div className="lg:col-span-8 min-w-0 h-[640px] rounded-3xl border border-white/12 overflow-hidden shadow-2xl">
+        <div className="lg:col-span-8 min-w-0 h-[640px] rounded-3xl border border-line overflow-hidden shadow-2xl">
           <DualConciergeCore initialChannel="ai" />
         </div>
 
         {/* Side Telemetry & Architecture Guide */}
         <div className="lg:col-span-4 min-w-0 space-y-4">
-          <div className="rounded-2xl border border-white/10 bg-[#11131a] p-5 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#ff6b2c]">
+          <div className="rounded-2xl border border-line bg-card p-5 space-y-3">
+            <div className="flex items-center gap-2 text-xs font-semibold text-heat">
               <Bot className="h-4 w-4" />
               <span>Channel 1: AI Concierge Capabilities</span>
             </div>
-            <ul className="space-y-1.5 text-xs text-[#b7b3a8]">
+            <ul className="space-y-1.5 text-xs text-ink-2">
               <li>• Live thermal & tilt inspection for your active orders</li>
               <li>• Nutrition, allergen & 3D dish recommendation cards</li>
               <li>• Instant promo validation (CORSO3D, ZEROFEE)</li>
@@ -73,12 +73,12 @@ export default function SupportHubPage() {
             </ul>
           </div>
 
-          <div className="rounded-2xl border border-white/10 bg-[#11131a] p-5 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#22d3a6]">
+          <div className="rounded-2xl border border-line bg-card p-5 space-y-3">
+            <div className="flex items-center gap-2 text-xs font-semibold text-ok">
               <Headphones className="h-4 w-4" />
               <span>Channel 2: Human Support Interface</span>
             </div>
-            <ul className="space-y-1.5 text-xs text-[#b7b3a8]">
+            <ul className="space-y-1.5 text-xs text-ink-2">
               <li>• Real-time SSE chat synced with `/agent-console`</li>
               <li>• Attach live 3D thermal snapshots straight into chat</li>
               <li>• Specialist agents view custody hashes & issue resolutions</li>
@@ -86,32 +86,32 @@ export default function SupportHubPage() {
           </div>
 
           {user && orders.length > 0 && (
-            <div className="rounded-2xl border border-white/10 bg-[#11131a] p-5 space-y-3">
+            <div className="rounded-2xl border border-line bg-card p-5 space-y-3">
               <div className="flex items-center justify-between">
-                <span className="font-mono-tech text-[10px] uppercase tracking-wider text-[#22d3a6]">
+                <span className="font-mono-tech text-xs text-ok">
                   Linked Account Orders
                 </span>
-                <ShieldCheck className="h-4 w-4 text-[#22d3a6]" />
+                <ShieldCheck className="h-4 w-4 text-ok" />
               </div>
               <div className="space-y-2">
                 {orders.slice(0, 3).map((o) => (
                   <Link
                     key={o.id}
                     href={`/orders/${o.id}`}
-                    className="block rounded-xl border border-white/10 bg-black/35 p-3 hover:border-[#ff6b2c]/50 transition"
+                    className="block rounded-xl border border-line bg-ink/[0.04] p-3 hover:border-line-strong transition"
                   >
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-mono-tech font-bold text-[#f5f1e8]">
+                      <span className="font-mono-tech font-bold text-ink">
                         {o.id}
                       </span>
-                      <span className="inline-flex items-center gap-1 font-mono-tech text-[10px] text-[#22d3a6]">
+                      <span className="inline-flex items-center gap-1 font-mono-tech text-xs text-ok">
                         <Radio className="h-3 w-3" />
                         {o.status}
                       </span>
                     </div>
-                    <div className="mt-1 flex items-center justify-between text-[11px] text-[#b7b3a8]">
+                    <div className="mt-1 flex items-center justify-between text-xs text-ink-2">
                       <span>{o.restaurantName}</span>
-                      <span className="inline-flex items-center gap-1 text-[#ff6b2c]">
+                      <span className="inline-flex items-center gap-1 text-heat">
                         <Thermometer className="h-3 w-3" />
                         {o.currentTempC}°C
                       </span>

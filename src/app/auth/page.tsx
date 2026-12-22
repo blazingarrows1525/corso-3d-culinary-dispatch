@@ -112,43 +112,43 @@ export default function AuthPage() {
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
       <div className="grid gap-8 lg:grid-cols-12">
         {/* Left Auth Card */}
-        <div className="lg:col-span-6 rounded-3xl border border-white/12 bg-[#10131b] p-6 sm:p-8 space-y-6">
+        <div className="lg:col-span-6 rounded-3xl border border-line bg-card p-6 sm:p-8 space-y-6">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#22d3a6]/35 bg-[#22d3a6]/10 px-3 py-1 text-[11px] font-mono-tech uppercase tracking-wider text-[#22d3a6]">
+            <div className="inline-flex items-center gap-2 rounded-lg border border-ok/40 bg-ok/10 px-3 py-1 text-xs font-mono-tech text-ok">
               <ShieldCheck className="h-3.5 w-3.5" />
               <span>Scrypt + HMAC-SHA256 HttpOnly Sessions</span>
             </div>
-            <h1 className="font-display text-3xl font-semibold text-[#f5f1e8]">
+            <h1 className="font-display text-3xl font-semibold text-ink">
               {mode === "login" ? "Sign In to CORSO" : "Create Customer Account"}
             </h1>
-            <p className="text-xs text-[#b7b3a8]">
+            <p className="text-xs text-ink-2">
               Role-isolated authentication with rate-limited verification and
               revocable database sessions.
             </p>
           </div>
 
           {user && (
-            <div className="rounded-2xl border border-[#22d3a6]/40 bg-[#22d3a6]/10 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="rounded-2xl border border-ok/40 bg-ok/10 p-4 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="text-xs text-[#22d3a6] font-mono-tech uppercase">
+                <div className="text-xs text-ok font-mono-tech ">
                   Active Session
                 </div>
-                <div className="text-sm font-semibold text-[#f5f1e8]">
+                <div className="text-sm font-semibold text-ink">
                   {user.name} ({user.role.replace("_", " ")})
                 </div>
-                <div className="text-xs text-[#b7b3a8]">{user.email}</div>
+                <div className="text-xs text-ink-2">{user.email}</div>
               </div>
               <button
                 type="button"
                 onClick={logout}
-                className="rounded-xl border border-white/20 px-3.5 py-2 text-xs font-medium text-[#f5f1e8] hover:bg-white/10 cursor-pointer"
+                className="rounded-xl border border-line px-3.5 py-2 text-xs font-medium text-ink hover:bg-ink/10 cursor-pointer"
               >
                 Sign Out
               </button>
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-2 rounded-xl bg-black/40 p-1 border border-white/10">
+          <div className="grid grid-cols-2 gap-2 rounded-xl bg-ink/[0.04] p-1 border border-line">
             <button
               type="button"
               onClick={() => {
@@ -157,8 +157,8 @@ export default function AuthPage() {
               }}
               className={`rounded-lg py-2.5 text-xs font-semibold transition cursor-pointer ${
                 mode === "login"
-                  ? "bg-[#ff6b2c] text-[#08090c]"
-                  : "text-[#b7b3a8] hover:text-white"
+                  ? "bg-ink text-white"
+                  : "text-ink-2 hover:text-ink"
               }`}
             >
               Sign In
@@ -171,8 +171,8 @@ export default function AuthPage() {
               }}
               className={`rounded-lg py-2.5 text-xs font-semibold transition cursor-pointer ${
                 mode === "register"
-                  ? "bg-[#ff6b2c] text-[#08090c]"
-                  : "text-[#b7b3a8] hover:text-white"
+                  ? "bg-ink text-white"
+                  : "text-ink-2 hover:text-ink"
               }`}
             >
               Register
@@ -185,7 +185,7 @@ export default function AuthPage() {
                 <div>
                   <label
                     htmlFor="auth-name"
-                    className="block text-xs font-medium text-[#b7b3a8] mb-1"
+                    className="block text-xs font-medium text-ink-2 mb-1"
                   >
                     Full Name
                   </label>
@@ -197,14 +197,14 @@ export default function AuthPage() {
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Alex Rivera"
-                    className="w-full rounded-xl border border-white/15 bg-black/40 px-4 py-3 text-sm text-[#f5f1e8] focus:border-[#ff6b2c] focus:outline-none"
+                    className="w-full rounded-xl border border-line bg-ink/[0.04] px-4 py-3 text-sm text-ink focus:border-ink focus:outline-none"
                   />
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <label
                       htmlFor="auth-phone"
-                      className="block text-xs font-medium text-[#b7b3a8] mb-1"
+                      className="block text-xs font-medium text-ink-2 mb-1"
                     >
                       Phone
                     </label>
@@ -214,13 +214,13 @@ export default function AuthPage() {
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       placeholder="+1 212 555 0188"
-                      className="w-full rounded-xl border border-white/15 bg-black/40 px-4 py-3 text-sm text-[#f5f1e8] focus:border-[#ff6b2c] focus:outline-none"
+                      className="w-full rounded-xl border border-line bg-ink/[0.04] px-4 py-3 text-sm text-ink focus:border-ink focus:outline-none"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="auth-address"
-                      className="block text-xs font-medium text-[#b7b3a8] mb-1"
+                      className="block text-xs font-medium text-ink-2 mb-1"
                     >
                       Delivery Address
                     </label>
@@ -230,7 +230,7 @@ export default function AuthPage() {
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
                       placeholder="350 Hudson St, Apt 4B"
-                      className="w-full rounded-xl border border-white/15 bg-black/40 px-4 py-3 text-sm text-[#f5f1e8] focus:border-[#ff6b2c] focus:outline-none"
+                      className="w-full rounded-xl border border-line bg-ink/[0.04] px-4 py-3 text-sm text-ink focus:border-ink focus:outline-none"
                     />
                   </div>
                 </div>
@@ -240,7 +240,7 @@ export default function AuthPage() {
             <div>
               <label
                 htmlFor="auth-email"
-                className="block text-xs font-medium text-[#b7b3a8] mb-1"
+                className="block text-xs font-medium text-ink-2 mb-1"
               >
                 Email Address
               </label>
@@ -251,14 +251,14 @@ export default function AuthPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="customer@corso.delivery"
-                className="w-full rounded-xl border border-white/15 bg-black/40 px-4 py-3 text-sm text-[#f5f1e8] focus:border-[#ff6b2c] focus:outline-none"
+                className="w-full rounded-xl border border-line bg-ink/[0.04] px-4 py-3 text-sm text-ink focus:border-ink focus:outline-none"
               />
             </div>
 
             <div>
               <label
                 htmlFor="auth-password"
-                className="block text-xs font-medium text-[#b7b3a8] mb-1"
+                className="block text-xs font-medium text-ink-2 mb-1"
               >
                 Password
               </label>
@@ -271,13 +271,13 @@ export default function AuthPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••••••"
-                  className="w-full rounded-xl border border-white/15 bg-black/40 px-4 py-3 pr-12 text-sm text-[#f5f1e8] focus:border-[#ff6b2c] focus:outline-none"
+                  className="w-full rounded-xl border border-line bg-ink/[0.04] px-4 py-3 pr-12 text-sm text-ink focus:border-ink focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPass((v) => !v)}
                   aria-label="Toggle password visibility"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#b0aca0] hover:text-white cursor-pointer"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-ink-3 hover:text-ink cursor-pointer"
                 >
                   {showPass ? (
                     <EyeOff className="h-4 w-4" />
@@ -289,7 +289,7 @@ export default function AuthPage() {
             </div>
 
             {error && (
-              <div className="rounded-xl border border-[#ef4444]/40 bg-[#ef4444]/10 px-4 py-2.5 text-xs text-[#ef4444]">
+              <div className="rounded-xl border border-bad/40 bg-bad/10 px-4 py-2.5 text-xs text-bad">
                 {error}
               </div>
             )}
@@ -297,7 +297,7 @@ export default function AuthPage() {
             <button
               type="submit"
               disabled={loading}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#ff6b2c] px-5 py-3.5 text-sm font-semibold text-[#08090c] hover:bg-[#ff7f47] disabled:opacity-50 min-h-[48px] cursor-pointer"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-ink px-5 py-3.5 text-sm font-semibold text-white hover:bg-[#2b3438] disabled:opacity-50 min-h-[48px] cursor-pointer"
             >
               {loading ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -311,15 +311,15 @@ export default function AuthPage() {
 
         {/* Right Sandboxed Demo Access (Customer & Courier only) */}
         <div className="lg:col-span-6 space-y-4">
-          <div className="rounded-3xl border border-white/12 bg-[#0d1017] p-6 sm:p-7 space-y-4">
+          <div className="rounded-3xl border border-line bg-paper-2 p-6 sm:p-7 space-y-4">
             <div>
-              <span className="font-mono-tech text-[10px] uppercase tracking-[0.2em] text-[#ff6b2c]">
+              <span className="font-mono-tech text-xs text-heat">
                 Isolated Per-Visitor Sandbox Demo
               </span>
-              <h2 className="mt-1 font-display text-2xl font-semibold text-[#f5f1e8]">
+              <h2 className="mt-1 font-display text-2xl font-semibold text-ink">
                 Try Customer &amp; Courier Workflows
               </h2>
-              <p className="mt-1 text-xs text-[#b7b3a8]">
+              <p className="mt-1 text-xs text-ink-2">
                 Launches an isolated sandbox workspace scoped exclusively to your browser session. Privileged kitchen, support, and admin operators authenticate only via provisioned credentials on the left.
               </p>
             </div>
@@ -333,7 +333,7 @@ export default function AuthPage() {
                     type="button"
                     disabled={loading}
                     onClick={() => handleDemoLogin(acc.role, acc.redirect)}
-                    className="w-full rounded-2xl border border-white/10 bg-[#141824] p-4 text-left hover:border-white/30 transition flex items-start gap-3.5 cursor-pointer"
+                    className="w-full rounded-2xl border border-line bg-card p-4 text-left hover:border-line-strong transition flex items-start gap-3.5 cursor-pointer"
                   >
                     <span
                       className="rounded-xl p-2.5 shrink-0"
@@ -346,20 +346,20 @@ export default function AuthPage() {
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold text-sm text-[#f5f1e8]">
+                        <span className="font-semibold text-sm text-ink">
                           {acc.label}
                           <span
-                            className="font-mono-tech text-[10px] uppercase ml-2"
+                            className="font-mono-tech text-xs ml-2"
                             style={{ color: acc.color }}
                           >
                             • Sandboxed
                           </span>
                         </span>
-                        <span className="font-mono-tech text-[10px] text-[#b0aca0]">
+                        <span className="font-mono-tech text-xs text-ink-3">
                           Launch Sandbox →
                         </span>
                       </div>
-                      <p className="mt-1 text-xs text-[#b7b3a8]">{acc.desc}</p>
+                      <p className="mt-1 text-xs text-ink-2">{acc.desc}</p>
                     </div>
                   </button>
                 );

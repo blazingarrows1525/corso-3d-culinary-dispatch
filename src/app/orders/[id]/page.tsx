@@ -1,79 +1,40 @@
 "use client";
 
-import dynamic from "next/dynamic";
-import { ThermalPourGauge } from "@/components/orders/ThermalPourGauge";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Activity,
-  ArrowLeft,
-  Box,
-  BrainCircuit,
-  CheckCircle2,
-  Download,
-  Headphones,
-  KeyRound,
-  Loader2,
-  Lock,
-  Play,
-  Radio,
-  RotateCcw,
-  ShieldCheck,
-  Star,
-  Thermometer,
-  Truck,
-  XCircle,
-} from "lucide-react";
+import { Star } from "lucide-react";
+import { CityMap } from "@/components/city/CityMap";
+import type { CityCamera } from "@/components/city/CityScene";
+import { SignInPrompt } from "@/components/layout/SignInPrompt";
+import { TemperatureLog } from "@/components/orders/TemperatureLog";
+import { PhotoLens } from "@/components/photo/PhotoLens";
 import { useCorso } from "@/components/providers/CorsoProvider";
-import type {
-  Evidence3DViewMode,
-  RouteCameraPreset,
-} from "@/components/three/OrderEvidence3D";
+import { PIPELINE, STATUS_LABEL, isActive, progressAtRide, rideShare } from "@/lib/order-status";
+import { dishPhoto, money } from "@/lib/photos";
+import { thermalCss } from "@/lib/thermal";
 import type { OrderRecord, OrderStatus } from "@/lib/types";
 
-const LazyOrderEvidence3D = dynamic(
-  () => import("@/components/three/OrderEvidence3D").then((m) => m.OrderEvidence3D),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="h-[360px] sm:h-[430px] w-full rounded-2xl border border-white/10 bg-[#090b10] flex items-center justify-center font-mono-tech text-xs text-[#22d3a6]">
-        Loading 3D Visualistic Evidence...
-      </div>
-    ),
-  }
-);
-
-const PIPELINE: OrderStatus[] = [
-  "PLACED",
-  "CONFIRMED",
-  "PREPARING",
-  "QUALITY_SEALED",
-  "PICKED_UP",
-  "IN_TRANSIT",
-  "ARRIVING",
-  "DELIVERED",
+type Stage = "map" | "food";
+const IN_KITCHEN: OrderStatus[] = ["PLACED", "CONFIRMED", "PREPARING", "QUALITY_SEALED"];
+const defaultStage = (status: OrderStatus): Stage => (IN_KITCHEN.includes(status) ? "food" : "map");
+const DROP_LABEL = { porch: "on the porch", lobby: "in the lobby", hand_off: "into your hands", smart_locker: "in the locker" } as const;
+const CAMERAS: Array<[CityCamera, string]> = [
+  ["overview", "Whole route"],
+  ["follow", "Ride along"],
+  ["door", "Your door"],
 ];
-
-function defaultViewForStatus(status: OrderStatus): Evidence3DViewMode {
-  if (["PLACED", "CONFIRMED", "PREPARING", "QUALITY_SEALED"].includes(status)) {
-    return "kitchen_seal";
-  }
-  if (status === "DELIVERED") return "pod_dropzone";
-  return "route";
-}
 
 export default function OrderTrackerPage() {
   const params = useParams<{ id: string }>();
   const orderId = params?.id || "";
-  const { user, refreshUser, openConcierge } = useCorso();
+  const { user, authLoading, openConcierge } = useCorso();
 
   const [order, setOrder] = useState<OrderRecord | null>(null);
   const [loadedOrderKey, setLoadedOrderKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<Evidence3DViewMode>("route");
-  const [userPickedView, setUserPickedView] = useState(false);
-  const [cameraPreset, setCameraPreset] = useState<RouteCameraPreset>("overview");
+  const [pickedStage, setPickedStage] = useState<Stage | null>(null);
+  const [camera, setCamera] = useState<CityCamera>("overview");
   const [simulating, setSimulating] = useState(false);
   const [autoPlay, setAutoPlay] = useState(false);
   const [otpInput, setOtpInput] = useState("");
@@ -110,9 +71,6 @@ export default function OrderTrackerPage() {
           setOrder(null);
         } else {
           setOrder(data.order);
-          if (!userPickedView) {
-            setViewMode(defaultViewForStatus(data.order.status));
-          }
           setError(null);
         }
       })
@@ -122,7 +80,7 @@ export default function OrderTrackerPage() {
     return () => {
       active = false;
     };
-  }, [orderId, user, userPickedView]);
+  }, [orderId, user]);
 
   // Live ML Gate Inference Badge synced to latest order telemetry
   useEffect(() => {
@@ -168,15 +126,12 @@ export default function OrderTrackerPage() {
       try {
         const updated = JSON.parse((ev as MessageEvent).data) as OrderRecord;
         setOrder(updated);
-        if (!userPickedView) {
-          setViewMode(defaultViewForStatus(updated.status));
-        }
       } catch {
         // ignore parse errors
       }
     });
     return () => es.close();
-  }, [user, orderId, userPickedView]);
+  }, [user, orderId]);
 
   const handleAdvanceStep = useCallback(async () => {
     if (!order || simulating) return;
@@ -194,13 +149,12 @@ export default function OrderTrackerPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setActionBanner(data.error || "Could not advance stage");
+        setActionBanner(data.error || "That step did not go through");
         setAutoPlay(false);
       } else {
         setOrder(data.order);
         if (data.order.status === "DELIVERED") {
           setAutoPlay(false);
-          setViewMode("pod_dropzone");
         }
       }
     } finally {
@@ -238,10 +192,10 @@ export default function OrderTrackerPage() {
     const res = await fetch(`/api/orders/${order.id}`, { method: "DELETE" });
     const data = await res.json();
     if (!res.ok) {
-      setActionBanner(data.error || "Cancellation failed");
+      setActionBanner(data.error || "This order can no longer be cancelled");
     } else {
       setOrder(data.order);
-      setActionBanner("Order cancelled and refund initiated.");
+      setActionBanner("Order cancelled. The refund is on its way.");
     }
   };
 
@@ -256,7 +210,7 @@ export default function OrderTrackerPage() {
     const data = await res.json();
     if (res.ok) {
       setOrder(data.order);
-      setActionBanner("Thank you! Verified delivery rating recorded.");
+      setActionBanner("Thank you. Your review is saved.");
     }
   };
 
@@ -287,610 +241,318 @@ export default function OrderTrackerPage() {
     URL.revokeObjectURL(url);
   };
 
-  const handleDemoCustomerLogin = async () => {
-    const res = await fetch("/api/auth/demo", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ role: "customer" }),
-    });
-    if (res.ok) {
-      await refreshUser();
-    }
-  };
-
-  // Compute SVG telemetry sparklines
-  const sparkPaths = useMemo(() => {
-    if (!order || order.telemetryPoints.length === 0) {
-      return { tempPath: "", tiltPath: "" };
-    }
-    const pts = order.telemetryPoints;
-    const w = 320;
-    const h = 76;
-    const temps = pts.map((p) => p.tempC);
-    const minT = Math.min(...temps, order.targetTempC) - 2;
-    const maxT = Math.max(...temps, order.targetTempC) + 2;
-    const rangeT = Math.max(1, maxT - minT);
-
-    const tempPath = pts
-      .map((p, idx) => {
-        const x = pts.length === 1 ? w / 2 : (idx / (pts.length - 1)) * w;
-        const y = h - ((p.tempC - minT) / rangeT) * (h - 16) - 8;
-        return `${idx === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
-      })
-      .join(" ");
-
-    const tiltPath = pts
-      .map((p, idx) => {
-        const x = pts.length === 1 ? w / 2 : (idx / (pts.length - 1)) * w;
-        const y = h - (Math.min(5, p.tiltDeg) / 5) * (h - 16) - 8;
-        return `${idx === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
-      })
-      .join(" ");
-
-    return { tempPath, tiltPath };
-  }, [order]);
+  // The rider's temperature at any point of the ride, read from what the box actually sent.
+  const points = useMemo(() => order?.telemetryPoints ?? [], [order]);
+  const fallbackC = order?.currentTempC ?? 60;
+  const tempAt = useCallback(
+    (t: number) => {
+      const at = progressAtRide(t);
+      let prev = points[0];
+      for (const p of points) {
+        if (p.progressPct >= at) {
+          const span = p.progressPct - (prev?.progressPct ?? 0);
+          if (!prev || span <= 0) return p.tempC;
+          return prev.tempC + ((p.tempC - prev.tempC) * (at - prev.progressPct)) / span;
+        }
+        prev = p;
+      }
+      return prev?.tempC ?? fallbackC;
+    },
+    [points, fallbackC]
+  );
 
   if (!user) {
     return (
-      <div className="mx-auto max-w-2xl px-4 py-16 text-center space-y-5">
-        <div className="mx-auto w-fit rounded-2xl border border-[#22d3a6]/40 bg-[#22d3a6]/10 p-4 text-[#22d3a6]">
-          <Lock className="h-8 w-8" />
-        </div>
-        <h1 className="font-display text-3xl font-semibold text-[#f5f1e8]">
-          Authenticated Order Telemetry & 3D Evidence
-        </h1>
-        <p className="text-sm text-[#b7b3a8]">
-          Order routes, private delivery OTPs, and LiDAR drop-zone proofs are
-          protected by strict IDOR ownership checks. Sign in to inspect{" "}
-          <span className="font-mono-tech text-[#ff6b2c]">{orderId}</span>.
-        </p>
-        <div className="flex flex-wrap justify-center gap-3">
-          <button
-            type="button"
-            onClick={handleDemoCustomerLogin}
-            className="rounded-xl bg-[#ff6b2c] px-5 py-3 text-sm font-semibold text-[#08090c] hover:bg-[#ff7f47] min-h-[44px] cursor-pointer"
-          >
-            1-Click Sandboxed Demo Customer
-          </button>
-          <Link
-            href="/auth"
-            className="rounded-xl border border-white/15 bg-white/5 px-5 py-3 text-sm font-medium text-[#f5f1e8]"
-          >
-            Sign In with Other Role
-          </Link>
-        </div>
+      <div className="wrap py-20 lg:py-28">
+        {authLoading ? (
+          <h1 className="title-lg">Order {orderId}</h1>
+        ) : (
+          <SignInPrompt title="Sign in to follow this order">
+            <p>
+              Only the person who placed {orderId} can see its route, its temperature and the code for the rider. The
+              demo account comes with its own orders.
+            </p>
+          </SignInPrompt>
+        )}
       </div>
     );
   }
-
   if (loading) {
     return (
-      <div className="mx-auto max-w-6xl px-4 py-16 flex items-center justify-center text-sm text-[#b7b3a8]">
-        <Loader2 className="h-5 w-5 animate-spin mr-2 text-[#ff6b2c]" />
-        Decrypting 3D order twin and verifying SHA-256 chain...
+      <div className="wrap min-h-[70vh] py-20" role="status">
+        <p className="title-md">Opening {orderId}</p>
       </div>
     );
   }
-
   if (error || !order) {
     return (
-      <div className="mx-auto max-w-2xl px-4 py-16 text-center space-y-4">
-        <h1 className="font-display text-2xl font-semibold text-[#ef4444]">
-          {error || "Order Not Found"}
-        </h1>
-        <Link
-          href="/orders"
-          className="inline-flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-sm text-[#f5f1e8]"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          <span>View Your Orders</span>
+      <div className="wrap space-y-6 py-20">
+        <h1 className="title-lg">{error || "We could not find that order"}</h1>
+        <Link href="/orders" className="btn btn-ink">
+          See your orders
         </Link>
       </div>
     );
   }
 
+  const active = isActive(order.status);
+  const stage = pickedStage ?? defaultStage(order.status);
+  const scrubbed = scrubIdx !== null ? points[scrubIdx] : undefined;
+  const shownC = scrubbed?.tempC ?? order.currentTempC;
+  const shownProgress = scrubbed?.progressPct ?? order.progressPct;
   const stageIdx = PIPELINE.indexOf(order.status);
-  const latestTel = order.telemetryPoints[order.telemetryPoints.length - 1];
-  const scrubbedPoint =
-    scrubIdx !== null && order.telemetryPoints[scrubIdx]
-      ? order.telemetryPoints[scrubIdx]
-      : null;
-  const scrubProgressPct = scrubbedPoint ? scrubbedPoint.progressPct : null;
+  const lead = order.items[0];
+  const photo = dishPhoto(lead?.menuItemId ?? "");
+  const canDrive = (order.isSandbox || user.role === "admin") && active;
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 space-y-6">
-      {/* Breadcrumb & Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <Link
-            href="/orders"
-            className="inline-flex items-center gap-1.5 text-xs text-[#b7b3a8] hover:text-white mb-2"
+    <>
+      <section className="on-dark relative h-[74svh] min-h-[480px] bg-night text-white" aria-label="Live order view">
+        {stage === "map" ? (
+          <CityMap
+            className="h-full"
+            courierTag={false}
+            camera={camera}
+            onCameraReleased={() => setCamera("orbit")}
+            progress={rideShare(shownProgress)}
+            tempAt={tempAt}
+            from={[order.kitchenLat, order.kitchenLng]}
+            to={[order.deliveryLat, order.deliveryLng]}
+            label="Your delivery on a 3D map"
+            description={`${order.restaurantName} to ${order.deliveryAddress}. ${STATUS_LABEL[order.status]}, ${order.currentTempC} degrees.`}
+            pins={[
+              { id: "kitchen", lat: order.kitchenLat, lng: order.kitchenLng, label: order.restaurantName, photo: photo.src },
+              { id: "door", lat: order.deliveryLat, lng: order.deliveryLng, label: "Your door", tone: "door" },
+            ]}
+          />
+        ) : (
+          <PhotoLens
+            className="h-full"
+            photoUrl={photo.src}
+            photoUrlLarge={photo.large}
+            mapUrl={photo.map}
+            label={`Heat view of ${lead?.name ?? "your order"}`}
+            serveC={shownC}
+            drift
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>All Orders</span>
-          </Link>
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#f5f1e8]">
-              {order.id}
-            </h1>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#22d3a6]/45 bg-[#22d3a6]/12 px-3 py-1 font-mono-tech text-xs font-semibold text-[#22d3a6]">
-              <Radio className="h-3.5 w-3.5 animate-pulse" />
-              {order.status}
-            </span>
-            <span className="font-mono-tech text-xs text-[#b7b3a8]">
-              {order.restaurantName} • {order.restaurantDistrict}
-            </span>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={photo.src} srcSet={photo.srcSet} sizes="100vw" alt={lead?.name ?? ""} width={1400} height={900} />
+          </PhotoLens>
+        )}
+
+        <div className="tracker-hud">
+          <span className="journey-swatch" style={{ background: thermalCss(shownC) }} aria-hidden="true" />
+          <div>
+            <p className="reading journey-temp">{shownC.toFixed(1)}°</p>
+            <p className="mt-2 text-lg font-semibold tabular-nums">
+              {STATUS_LABEL[order.status]}
+              {active && `, about ${order.estimatedMinutesLeft} min to go`}
+            </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleDownloadCertificate}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2.5 text-xs font-medium text-[#f5f1e8] hover:bg-white/10 min-h-[42px] cursor-pointer"
-          >
-            <Download className="h-3.5 w-3.5 text-[#22d3a6]" />
-            <span>Export Proof JSON</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => openConcierge("human")}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#22d3a6]/40 bg-[#22d3a6]/12 px-3.5 py-2.5 text-xs font-semibold text-[#22d3a6] hover:bg-[#22d3a6]/20 min-h-[42px] cursor-pointer"
-          >
-            <Headphones className="h-3.5 w-3.5" />
-            <span>Human Support</span>
-          </button>
-          {["PLACED", "CONFIRMED", "PREPARING", "QUALITY_SEALED"].includes(
-            order.status
-          ) && (
-            <button
-              type="button"
-              onClick={handleCancelOrder}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#ef4444]/40 bg-[#ef4444]/10 px-3.5 py-2.5 text-xs font-medium text-[#ef4444] hover:bg-[#ef4444]/20 min-h-[42px] cursor-pointer"
-            >
-              <XCircle className="h-3.5 w-3.5" />
-              <span>Cancel Order</span>
-            </button>
+        <div className="absolute right-4 top-4 z-10 flex flex-col items-end gap-2">
+          <div className="flex overflow-hidden rounded-lg bg-paper text-ink" role="group" aria-label="View">
+            {(
+              [
+                ["map", "Map"],
+                ["food", "Food"],
+              ] as const
+            ).map(([id, label]) => (
+              <button key={id} type="button" aria-pressed={stage === id} onClick={() => setPickedStage(id)} className="min-h-11 cursor-pointer px-4 font-semibold aria-pressed:bg-ink aria-pressed:text-white">
+                {label}
+              </button>
+            ))}
+          </div>
+          {stage === "map" && (
+            <div className="flex overflow-hidden rounded-lg bg-paper text-ink" role="group" aria-label="Camera">
+              {CAMERAS.map(([id, label]) => (
+                <button key={id} type="button" aria-pressed={camera === id} onClick={() => setCamera(id)} className="min-h-11 cursor-pointer px-3 text-sm font-semibold aria-pressed:bg-ink aria-pressed:text-white">
+                  {label}
+                </button>
+              ))}
+            </div>
           )}
         </div>
-      </div>
+      </section>
 
-      {/* Stage Stepper */}
       {order.status !== "CANCELLED" && (
-        <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4">
-          <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
-            {PIPELINE.map((st, idx) => {
-              const done = stageIdx >= idx;
-              const current = stageIdx === idx;
-              return (
-                <div key={st} className="flex flex-col items-center text-center gap-1.5 min-w-0">
-                  <div
-                    className={`h-2.5 w-full rounded-full transition-colors ${
-                      done
-                        ? current
-                          ? "bg-[#ff6b2c]"
-                          : "bg-[#22d3a6]"
-                        : "bg-white/10"
-                    }`}
-                  />
-                  <span
-                    className={`font-mono-tech text-[9px] sm:text-[10px] tracking-wider leading-tight ${
-                      current
-                        ? "text-[#ff6b2c] font-bold"
-                        : done
-                          ? "text-[#22d3a6]"
-                          : "text-[#b0aca0]"
-                    }`}
-                  >
-                    {st.replace("_", " ")}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        <ol className="wrap grid grid-cols-4 gap-x-2 gap-y-4 border-b border-line py-5 sm:grid-cols-8" aria-label="Progress">
+          {PIPELINE.map((st, i) => (
+            <li key={st} aria-current={i === stageIdx ? "step" : undefined} className={i <= stageIdx ? "text-ink" : "text-ink-3"}>
+              <span className={`mb-2 block h-1.5 ${i <= stageIdx ? "bg-ink" : "bg-ink/15"}`} />
+              <span className={`text-sm ${i === stageIdx ? "font-bold" : ""}`}>{STATUS_LABEL[st]}</span>
+            </li>
+          ))}
+        </ol>
       )}
 
-      {/* Pour Scroll on live data: liquid level = route progress */}
-      <ThermalPourGauge
-        progressPct={order.progressPct}
-        currentTempC={order.currentTempC}
-        targetTempC={order.targetTempC}
-        status={order.status}
-        etaMinutes={order.estimatedMinutesLeft}
-      />
-
-      {/* KPI Telemetry Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4">
-          <div className="text-[10px] font-mono-tech uppercase text-[#b0aca0]">
-            ETA Countdown
-          </div>
-          <div className="mt-1 font-mono-tech text-xl font-bold text-[#f5f1e8]">
-            {order.status === "DELIVERED"
-              ? "Delivered"
-              : order.status === "CANCELLED"
-                ? "Cancelled"
-                : `${order.estimatedMinutesLeft} min`}
-          </div>
-          <div className="text-[11px] text-[#22d3a6]">
-            {order.progressPct}% route done
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4">
-          <div className="text-[10px] font-mono-tech uppercase text-[#b0aca0]">
-            Thermal Chamber
-          </div>
-          <div className="mt-1 font-mono-tech text-xl font-bold text-[#ff6b2c]">
-            {order.currentTempC}°C
-          </div>
-          <div className="text-[11px] text-[#b7b3a8]">
-            Target {order.targetTempC}°C
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4">
-          <div className="text-[10px] font-mono-tech uppercase text-[#b0aca0]">
-            Gyro Stability
-          </div>
-          <div className="mt-1 font-mono-tech text-xl font-bold text-[#22d3a6]">
-            {latestTel ? `${latestTel.tiltDeg}°` : "0.2°"}
-          </div>
-          <div className="text-[11px] text-[#b7b3a8]">
-            {latestTel ? `${latestTel.gForce}G • Level` : "Zero Spill"}
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4">
-          <div className="text-[10px] font-mono-tech uppercase text-[#b0aca0]">
-            NFC Smart Seal
-          </div>
-          <div className="mt-1 font-mono-tech text-base font-bold text-[#f5f1e8]">
-            {order.sealCode}
-          </div>
-          <div className="text-[11px] text-[#22d3a6]">
-            {order.sealIntact ? "Tamper Intact" : "Alert"}
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4">
-          <div className="text-[10px] font-mono-tech uppercase text-[#b0aca0]">
-            Crypto Chain
-          </div>
-          <div className="mt-1 font-mono-tech text-base font-bold text-[#22d3a6]">
-            {order.chainVerified ? "VERIFIED" : "CHECK"}
-          </div>
-          <div className="text-[11px] text-[#b7b3a8]">
-            {order.evidenceEvents.length} SHA-256 nodes
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-white/10 bg-[#11131a] p-4">
-          <div className="text-[10px] font-mono-tech uppercase text-[#b0aca0]">
-            Private Delivery PIN
-          </div>
-          <div className="mt-1 font-mono-tech text-xl font-bold text-[#f5b942]">
-            {order.deliveryOtp ?? "LOCKED"}
-          </div>
-          <div className="text-[11px] text-[#b7b3a8]">
-            {order.otpVerified ? "OTP Verified ✓" : "Share at hand-off"}
-          </div>
-        </div>
-      </div>
-
-      {/* Live ML Gate Prediction Strip */}
-      {mlSummary && (
-        <div
-          data-testid="order-ml-summary"
-          className="rounded-2xl border border-[#22d3a6]/30 bg-[#0f141c] p-4 flex flex-wrap items-center justify-between gap-3"
-        >
-          <div className="flex flex-wrap items-center gap-3 min-w-0">
-            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#22d3a6]/15 text-[#22d3a6]">
-              <BrainCircuit className="h-4 w-4" />
-            </span>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono-tech text-[11px] uppercase tracking-wider text-[#22d3a6] font-semibold">
-                  ML Ensemble Dispatch Verdict: {mlSummary.overallGateDecision}
-                </span>
-              </div>
-              <p className="text-xs text-[#b7b3a8]">
-                Predicted Arrival <strong className="text-[#f5f1e8]">{mlSummary.predictedArrivalTempC}°C</strong>{" "}
-                (Δ {mlSummary.predictedThermalDriftC}°C) • Late SLA Risk{" "}
-                <strong className="text-[#f5f1e8]">
-                  {(mlSummary.delayRiskProbability * 100).toFixed(1)}%
-                </strong>{" "}
-                • IsoForest Score{" "}
-                <strong className="text-[#f5f1e8]">
-                  {mlSummary.anomalyScore.toFixed(3)}
-                </strong>
+      <div className="wrap grid gap-14 py-12 lg:grid-cols-[1.55fr_1fr] lg:gap-20 lg:py-16">
+        <div className="min-w-0 space-y-14">
+          <div className="space-y-4">
+            <h1 className="title-lg">{lead ? lead.name : `Order ${order.id}`}</h1>
+            <p className="lead">
+              {order.items.length > 1 ? `And ${order.items.length - 1} more, from ` : "From "}
+              {order.restaurantName}
+              {order.courierName ? `, carried by ${order.courierName}` : ""}, to be left {DROP_LABEL[order.dropZoneType]} at{" "}
+              {order.deliveryAddress}.
+            </p>
+            {actionBanner && (
+              <p role="status" className="rounded-lg bg-ink/8 px-4 py-3 font-medium">
+                {actionBanner}
               </p>
-            </div>
-          </div>
-          <Link
-            href="/ml-gates"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#22d3a6]/40 bg-[#22d3a6]/10 px-3 py-2 font-mono-tech text-[11px] text-[#22d3a6] hover:bg-[#22d3a6]/20 min-h-[38px]"
-          >
-            <span>Inspect 6 ML Gates →</span>
-          </Link>
-        </div>
-      )}
-
-      {/* Main 3D Evidence Stage + Live Simulation Controls */}
-      <div className="grid gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-8 min-w-0 rounded-3xl border border-white/12 bg-[#0d1017] p-4 sm:p-5 space-y-4">
-          {/* 4-Mode 3D Switcher */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-1.5">
-              {[
-                { id: "route", label: "3D Urban Route", icon: Truck },
-                { id: "thermal_graph", label: "3D Thermal & Tilt Graph", icon: Activity },
-                { id: "kitchen_seal", label: "3D Vault & Dish", icon: Lock },
-                { id: "pod_dropzone", label: "3D LiDAR Drop-Zone", icon: Box },
-              ].map((tab) => {
-                const Icon = tab.icon;
-                const active = viewMode === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => {
-                      setUserPickedView(true);
-                      setViewMode(tab.id as Evidence3DViewMode);
-                    }}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition min-h-[40px] cursor-pointer ${
-                      active
-                        ? "border-[#ff6b2c] bg-[#ff6b2c] text-[#08090c]"
-                        : "border-white/12 bg-white/5 text-[#b7b3a8] hover:text-white"
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {viewMode === "route" && (
-              <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-black/40 p-1">
-                {(["overview", "follow", "dropzone"] as RouteCameraPreset[]).map(
-                  (preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setCameraPreset(preset)}
-                      className={`min-h-[32px] rounded-lg px-2.5 py-1 font-mono-tech text-[10px] uppercase cursor-pointer ${
-                        cameraPreset === preset
-                          ? "bg-[#22d3a6] text-[#08090c] font-bold"
-                          : "text-[#b7b3a8] hover:text-white"
-                      }`}
-                    >
-                      {preset}
-                    </button>
-                  )
-                )}
-              </div>
             )}
           </div>
 
-          {/* 3D WebGL Canvas */}
-          <LazyOrderEvidence3D
-            order={order}
-            viewMode={viewMode}
-            cameraPreset={cameraPreset}
-            scrubProgressPct={scrubProgressPct}
-            heightClass="h-[360px] sm:h-[430px]"
-          />
-
-          {/* Interactive 3D Telemetry Time-Travel Scrubber */}
-          {order.telemetryPoints.length > 1 && (
-            <div className="rounded-2xl border border-white/10 bg-[#121620] px-4 py-3 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 font-mono-tech text-[11px] text-[#f5f1e8]">
-                  <span className="text-[#ff6b2c]">3D Telemetry Time-Travel</span>
-                  {scrubbedPoint ? (
-                    <span className="rounded bg-[#ff6b2c]/15 px-2 py-0.5 text-[#ff6b2c]">
-                      REPLAYING #{scrubbedPoint.seq} ({scrubbedPoint.progressPct}%) • {scrubbedPoint.tempC}°C • {scrubbedPoint.tiltDeg}° • {scrubbedPoint.speedKmh} km/h
-                    </span>
-                  ) : (
-                    <span className="rounded bg-[#22d3a6]/15 px-2 py-0.5 text-[#22d3a6]">
-                      LIVE SYNC ({order.progressPct}%)
-                    </span>
-                  )}
-                </div>
-                {scrubIdx !== null && (
-                  <button
-                    type="button"
-                    onClick={() => setScrubIdx(null)}
-                    className="min-h-[32px] rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 font-mono-tech text-[10px] text-[#22d3a6] hover:bg-white/10 cursor-pointer"
-                  >
-                    Return to Live Sync
-                  </button>
-                )}
-              </div>
-              <input
-                type="range"
-                data-testid="telemetry-scrubber"
-                min={0}
-                max={order.telemetryPoints.length - 1}
-                step={1}
-                value={scrubIdx ?? order.telemetryPoints.length - 1}
-                onChange={(e) => setScrubIdx(Number(e.target.value))}
-                aria-label="3D Telemetry Time-Travel Scrubber"
-                className="w-full accent-[#22d3a6] cursor-pointer"
-              />
-            </div>
-          )}
-
-          {/* Live Demo Progression Bar (Admin or Sandbox Demo Orders only) */}
-          {(order.isSandbox || user?.role === "admin") &&
-            order.status !== "DELIVERED" &&
-            order.status !== "CANCELLED" && (
-            <div className="rounded-2xl border border-white/10 bg-[#131722] p-4 flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <div className="font-mono-tech text-[10px] uppercase tracking-wider text-[#22d3a6]">
-                  Live Dispatch Twin Controls
-                </div>
-                <p className="text-xs text-[#b7b3a8]">
-                  Advance stages in real time to observe 3D kitchen seal, route
-                  movement, thermal bars, and mandatory 6-digit OTP LiDAR PoD.
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
+          {canDrive && (
+            <section aria-labelledby="drive-title" className="space-y-4 rounded-2xl bg-card p-6">
+              <h2 id="drive-title" className="title-md">
+                This is a demo order, so you drive
+              </h2>
+              <p className="text-ink-2">Move it along one step at a time, or let it run to your door.</p>
+              <div className="flex flex-wrap items-end gap-3">
                 {order.status === "ARRIVING" && (
-                  <input
-                    type="text"
-                    maxLength={6}
-                    value={otpInput}
-                    onChange={(e) => setOtpInput(e.target.value)}
-                    placeholder={`6-digit PIN (${order.deliveryOtp || "******"})`}
-                    className="w-36 rounded-xl border border-[#f5b942]/45 bg-black/40 px-3 py-2 font-mono-tech text-xs text-[#f5f1e8] focus:outline-none"
-                  />
+                  <label className="block">
+                    <span className="mb-1.5 block text-sm font-semibold">Code for the rider</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={otpInput}
+                      onChange={(e) => setOtpInput(e.target.value)}
+                      placeholder={order.deliveryOtp || "6 digits"}
+                      className="min-h-12 w-36 rounded-lg border border-line-strong bg-card px-3 tabular-nums"
+                    />
+                  </label>
                 )}
-                <button
-                  type="button"
-                  onClick={handleAdvanceStep}
-                  disabled={simulating}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#ff6b2c] px-4 py-2.5 text-xs font-semibold text-[#08090c] hover:bg-[#ff7f47] min-h-[42px] cursor-pointer"
-                >
-                  {simulating ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Play className="h-3.5 w-3.5" />
-                  )}
-                  <span>Advance Next Stage</span>
+                <button type="button" onClick={handleAdvanceStep} disabled={simulating} className="btn btn-ink">
+                  Next step
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setAutoPlay((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-medium min-h-[42px] cursor-pointer ${
-                    autoPlay
-                      ? "border-[#22d3a6] bg-[#22d3a6]/15 text-[#22d3a6]"
-                      : "border-white/15 bg-white/5 text-[#f5f1e8]"
-                  }`}
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span>{autoPlay ? "Pause Auto-Run" : "Auto-Run Pipeline"}</span>
+                <button type="button" onClick={() => setAutoPlay((v) => !v)} aria-pressed={autoPlay} className="btn btn-line">
+                  {autoPlay ? "Pause" : "Run to the door"}
                 </button>
               </div>
-            </div>
+            </section>
           )}
 
-          {actionBanner && (
-            <div className="rounded-xl border border-[#22d3a6]/35 bg-[#22d3a6]/10 px-4 py-2.5 text-xs text-[#22d3a6]">
-              {actionBanner}
-            </div>
-          )}
+          <section aria-labelledby="log-title">
+            <h2 id="log-title" className="title-md mb-5">
+              Temperature in the box
+            </h2>
+            <TemperatureLog points={points} targetC={order.targetTempC} index={scrubIdx} onIndex={setScrubIdx} />
+            {mlSummary && (
+              <p data-testid="order-ml-summary" className="mt-6 border-t border-line pt-5 text-ink-2">
+                Our forecast: <strong className="text-ink">{mlSummary.predictedArrivalTempC} °C</strong> at the door, with a{" "}
+                <strong className="text-ink">{(mlSummary.delayRiskProbability * 100).toFixed(0)}%</strong> chance of running
+                late.{" "}
+                <Link href="/ml-gates" className="link font-semibold text-ink">
+                  How the forecast works
+                </Link>
+              </p>
+            )}
+          </section>
 
-          {/* Crisp Telemetry Sparklines */}
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="rounded-2xl border border-white/10 bg-[#12151e] p-4">
-              <div className="flex items-center justify-between text-xs mb-2">
-                <span className="inline-flex items-center gap-1.5 font-medium text-[#f5f1e8]">
-                  <Thermometer className="h-3.5 w-3.5 text-[#ff6b2c]" />
-                  Thermal Curve (°C)
-                </span>
-                <span className="font-mono-tech text-[#ff6b2c]">
-                  Now {order.currentTempC}°C
-                </span>
-              </div>
-              <svg viewBox="0 0 320 76" className="w-full h-16 overflow-visible">
-                <path
-                  d={sparkPaths.tempPath}
-                  fill="none"
-                  stroke="#ff6b2c"
-                  strokeWidth="2.5"
-                />
-              </svg>
+          <section aria-labelledby="record-title">
+            <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+              <h2 id="record-title" className="title-md">
+                What happened, in order
+              </h2>
+              <button type="button" onClick={handleVerifyChain} className="btn btn-line min-h-11">
+                Check the record
+              </button>
             </div>
-
-            <div className="rounded-2xl border border-white/10 bg-[#12151e] p-4">
-              <div className="flex items-center justify-between text-xs mb-2">
-                <span className="inline-flex items-center gap-1.5 font-medium text-[#f5f1e8]">
-                  <Activity className="h-3.5 w-3.5 text-[#22d3a6]" />
-                  Gyroscopic Tilt Stability (°)
-                </span>
-                <span className="font-mono-tech text-[#22d3a6]">
-                  Max{" "}
-                  {Math.max(
-                    ...order.telemetryPoints.map((p) => p.tiltDeg),
-                    0.4
-                  ).toFixed(1)}
-                  °
-                </span>
-              </div>
-              <svg viewBox="0 0 320 76" className="w-full h-16 overflow-visible">
-                <path
-                  d={sparkPaths.tiltPath}
-                  fill="none"
-                  stroke="#22d3a6"
-                  strokeWidth="2.5"
-                />
-              </svg>
-            </div>
-          </div>
+            <p className="mb-4 max-w-[60ch] text-ink-2">
+              Each entry is signed together with the one before it. Change any line afterwards and the check fails.
+            </p>
+            {chainReport && (
+              <p role="status" className={`mb-4 rounded-lg px-4 py-3 font-medium ${chainReport.chainValid ? "bg-ok/10 text-ok" : "bg-bad/10 text-bad"}`}>
+                {chainReport.chainValid
+                  ? `All ${chainReport.nodeCount} entries are intact, checked at ${new Date(chainReport.verifiedAt).toLocaleTimeString()}.`
+                  : "This record has been altered. Please contact support."}
+              </p>
+            )}
+            <ol className="border-t border-line">
+              {[...order.evidenceEvents].reverse().map((ev) => (
+                <li key={ev.id} className="grid gap-x-6 gap-y-1 border-b border-line py-4 sm:grid-cols-[6.5rem_1fr_auto]">
+                  <span className="font-semibold">{STATUS_LABEL[ev.stage]}</span>
+                  <span className="min-w-0">
+                    <span className="block">{ev.detail}</span>
+                    <code className="block truncate text-xs text-ink-3" title={ev.eventHash}>
+                      {ev.eventHash}
+                    </code>
+                  </span>
+                  <span className="temp self-start" style={{ ["--t" as string]: thermalCss(ev.tempC) }}>
+                    {ev.tempC} °C
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </section>
         </div>
 
-        {/* Right Column: Order Details, PoD Certificate, Cryptographic Chain */}
-        <div className="lg:col-span-4 min-w-0 space-y-5">
-          {/* Proof of Delivery Card */}
-          {order.podSummary && (
-            <div className="rounded-2xl border border-[#22d3a6]/45 bg-[#101c1a] p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 font-mono-tech text-[11px] uppercase text-[#22d3a6]">
-                  <CheckCircle2 className="h-4 w-4" />
-                  3D LiDAR PoD Verified
-                </span>
-                <span className="font-mono-tech text-[10px] text-[#f5f1e8]">
-                  {order.podSummary.lidarConfidencePct}% conf.
-                </span>
-              </div>
-              <p className="text-xs text-[#f5f1e8] leading-relaxed">
-                {order.podSummary.courierNote}
-              </p>
-              <div className="grid grid-cols-2 gap-2 text-[11px] font-mono-tech text-[#b7b3a8]">
-                <div className="rounded-lg bg-black/35 p-2">
-                  Box: {order.podSummary.parcelDimensionsCm.join("×")} cm
-                </div>
-                <div className="rounded-lg bg-black/35 p-2">
-                  Code: {order.podSummary.snapshotCode}
-                </div>
-              </div>
-            </div>
+        <aside className="min-w-0 space-y-10">
+          {active && order.deliveryOtp && (
+            <section className="rounded-2xl bg-ink p-6 text-white" aria-label="Delivery code">
+              <p>Your code for the rider</p>
+              <p className="reading mt-3 text-5xl tracking-normal">{order.deliveryOtp}</p>
+              <p className="mt-4 text-sm text-white/80">Give it only at the door, once you have the food.</p>
+            </section>
           )}
 
-          {/* Post-Delivery Rating */}
+          <section aria-labelledby="receipt-title">
+            <h2 id="receipt-title" className="title-md mb-4">
+              Receipt
+            </h2>
+            <ul className="border-t border-line">
+              {order.items.map((it) => (
+                <li key={it.id} className="flex justify-between gap-4 border-b border-line py-3">
+                  <span>
+                    {it.quantity > 1 && `${it.quantity} × `}
+                    {it.name}
+                  </span>
+                  <span className="tabular-nums">{money(it.unitPriceCents * it.quantity)}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="flex justify-between py-3 text-lg font-bold">
+              <span>Total</span>
+              <span className="tabular-nums">{money(order.totalCents)}</span>
+            </p>
+            <p className="text-sm text-ink-2">
+              Order {order.id}. Seal {order.sealCode}, {order.sealIntact ? "unbroken" : "reported broken"}.
+              {order.paymentLast4 && ` Card ending ${order.paymentLast4}.`}
+            </p>
+          </section>
+
+          {order.podSummary && (
+            <section aria-labelledby="pod-title" className="space-y-2">
+              <h2 id="pod-title" className="title-md">
+                Handed over
+              </h2>
+              <p className="text-ink-2">{order.podSummary.courierNote}</p>
+            </section>
+          )}
+
           {order.status === "DELIVERED" && (
-            <div className="rounded-2xl border border-white/10 bg-[#11131a] p-5 space-y-3">
-              <h3 className="font-display text-lg font-semibold text-[#f5f1e8]">
-                {order.rating ? "Verified Delivery Review" : "Rate This Delivery"}
-              </h3>
+            <section aria-labelledby="rate-title" className="space-y-4">
+              <h2 id="rate-title" className="title-md">
+                {order.rating ? "Your review" : "How was it?"}
+              </h2>
               {order.rating ? (
-                <div className="space-y-1.5">
-                  <div className="flex gap-1 text-[#f5b942]">
-                    {Array.from({ length: order.rating }).map((_, i) => (
-                      <Star key={i} className="h-4 w-4 fill-[#f5b942]" />
+                <div>
+                  <p className="flex gap-1" aria-label={`${order.rating} out of 5`}>
+                    {Array.from({ length: order.rating }, (_, i) => (
+                      <Star key={i} className="h-5 w-5 fill-ink" aria-hidden="true" />
                     ))}
-                  </div>
-                  <p className="text-xs text-[#b7b3a8]">{order.reviewComment}</p>
+                  </p>
+                  <p className="mt-2 text-ink-2">{order.reviewComment}</p>
                 </div>
               ) : (
-                <form onSubmit={handleSubmitReview} className="space-y-3">
-                  <div className="flex gap-2">
+                <form onSubmit={handleSubmitReview} className="space-y-4">
+                  <div className="flex gap-1" role="radiogroup" aria-label="Rating">
                     {[1, 2, 3, 4, 5].map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        onClick={() => setRating(n)}
-                        className={`rounded-lg border px-2.5 py-1.5 text-xs cursor-pointer ${
-                          rating >= n
-                            ? "border-[#f5b942] bg-[#f5b942]/15 text-[#f5b942]"
-                            : "border-white/10 text-[#b0aca0]"
-                        }`}
-                      >
-                        {n}★
+                      <button key={n} type="button" role="radio" aria-checked={rating === n} aria-label={`${n} out of 5`} onClick={() => setRating(n)} className="grid h-11 w-11 cursor-pointer place-items-center">
+                        <Star className={`h-7 w-7 ${rating >= n ? "fill-ink" : ""}`} aria-hidden="true" />
                       </button>
                     ))}
                   </div>
@@ -898,111 +560,33 @@ export default function OrderTrackerPage() {
                     type="text"
                     value={reviewText}
                     onChange={(e) => setReviewText(e.target.value)}
-                    placeholder="Comment on dish temperature & arrival..."
-                    className="w-full rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs text-[#f5f1e8]"
+                    aria-label="Comment"
+                    placeholder="Was it still hot?"
+                    className="min-h-12 w-full rounded-lg border border-line-strong bg-card px-3.5 placeholder:text-ink-3"
                   />
-                  <button
-                    type="submit"
-                    className="w-full rounded-xl bg-[#22d3a6] py-2 text-xs font-semibold text-[#08090c] cursor-pointer"
-                  >
-                    Submit Review
+                  <button type="submit" className="btn btn-ink">
+                    Send review
                   </button>
                 </form>
               )}
-            </div>
+            </section>
           )}
 
-          {/* Order Items & Address */}
-          <div className="rounded-2xl border border-white/10 bg-[#11131a] p-5 space-y-3">
-            <h3 className="font-display text-lg font-semibold text-[#f5f1e8]">
-              Order Manifest
-            </h3>
-            <div className="text-xs text-[#b7b3a8]">
-              <div>
-                <strong className="text-[#f5f1e8]">Drop Zone:</strong>{" "}
-                {order.deliveryAddress} ({order.dropZoneType})
-              </div>
-              {order.courierName && (
-                <div className="mt-1">
-                  <strong className="text-[#f5f1e8]">Courier:</strong>{" "}
-                  {order.courierName}
-                </div>
-              )}
-            </div>
-            <div className="space-y-2 pt-2 border-t border-white/10 text-xs">
-              {order.items.map((it) => (
-                <div key={it.id} className="flex justify-between">
-                  <span className="text-[#f5f1e8]">
-                    {it.quantity}× {it.name}
-                  </span>
-                  <span className="font-mono-tech text-[#b7b3a8]">
-                    ${((it.unitPriceCents * it.quantity) / 100).toFixed(2)}
-                  </span>
-                </div>
-              ))}
-              <div className="flex justify-between pt-2 border-t border-white/10 font-bold text-[#f5f1e8]">
-                <span>Total Paid ({order.paymentLast4 ? `•••• ${order.paymentLast4}` : order.paymentMethod})</span>
-                <span className="font-mono-tech text-[#ff6b2c]">
-                  ${(order.totalCents / 100).toFixed(2)}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Tamper-Evident SHA-256 Hash Chain */}
-          <div className="rounded-2xl border border-white/10 bg-[#11131a] p-5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-[#22d3a6]" />
-                <h3 className="font-display text-lg font-semibold text-[#f5f1e8]">
-                  SHA-256 Evidence Chain
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={handleVerifyChain}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#22d3a6]/40 bg-[#22d3a6]/10 px-2.5 py-1.5 font-mono-tech text-[10px] text-[#22d3a6] hover:bg-[#22d3a6]/20 cursor-pointer"
-              >
-                <KeyRound className="h-3 w-3" />
-                <span>Verify Live</span>
+          <div className="flex flex-col items-start gap-1 border-t border-line pt-5">
+            <button type="button" onClick={() => openConcierge("human")} className="link min-h-11 cursor-pointer font-semibold">
+              Message support about this order
+            </button>
+            <button type="button" onClick={handleDownloadCertificate} className="link min-h-11 cursor-pointer font-semibold">
+              Download the full record
+            </button>
+            {IN_KITCHEN.includes(order.status) && (
+              <button type="button" onClick={handleCancelOrder} className="link min-h-11 cursor-pointer font-semibold text-bad">
+                Cancel order
               </button>
-            </div>
-
-            {chainReport && (
-              <div className="rounded-xl border border-[#22d3a6]/40 bg-[#22d3a6]/10 p-2.5 font-mono-tech text-[11px] text-[#22d3a6]">
-                {chainReport.chainValid ? "✓" : "!"} Verified {chainReport.nodeCount}{" "}
-                HMAC-SHA256 links at{" "}
-                {new Date(chainReport.verifiedAt).toLocaleTimeString()}
-              </div>
             )}
-
-            <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
-              {[...order.evidenceEvents].reverse().map((ev) => (
-                <div
-                  key={ev.id}
-                  className="rounded-xl border border-white/8 bg-black/35 p-3 space-y-1"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono-tech text-[10px] font-bold text-[#ff6b2c]">
-                      #{ev.seq} {ev.stage}
-                    </span>
-                    <span className="font-mono-tech text-[10px] text-[#22d3a6]">
-                      {ev.tempC}°C • {ev.tiltDeg}°
-                    </span>
-                  </div>
-                  <div className="text-xs font-semibold text-[#f5f1e8]">
-                    {ev.title}
-                  </div>
-                  <p className="text-[11px] text-[#b7b3a8]">{ev.detail}</p>
-                  <div className="font-mono-tech text-[10px] text-[#b0aca0] truncate max-w-full">
-                    HMAC: {ev.eventHash}
-                  </div>
-                </div>
-              ))}
-            </div>
           </div>
-        </div>
+        </aside>
       </div>
-    </div>
+    </>
   );
 }

@@ -226,6 +226,8 @@ export class CounterScene {
     this.scene.updateMatrixWorld(true);
 
     const backend = this.renderer.backend as { isWebGPUBackend?: boolean };
+    // Without bounced light the key reads far too bright on bare metal.
+    key.intensity = 1.1;
     if (backend.isWebGPUBackend && this.opts.tier !== "low" && !this.opts.still) {
       const { WebGPUPathTracer } = await import("three-gpu-pathtracer/webgpu");
       const t = new WebGPUPathTracer(this.renderer);
@@ -238,6 +240,7 @@ export class CounterScene {
       t.clampIndirect = 6;
       t.filterGlossyFactor = 0.6;
       this.tracer = t;
+      key.intensity = 2.4;
       this.traced = true;
       await t.setScene(this.scene, this.camera);
     }
@@ -290,7 +293,7 @@ export class CounterScene {
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
-    this.camera.fov = w / h < 1 ? 46 : 30;
+    this.camera.fov = w / h < 1 ? 58 : 30;
     this.camera.updateProjectionMatrix();
     this.wake();
   }
