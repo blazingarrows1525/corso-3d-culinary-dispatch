@@ -178,7 +178,7 @@ export async function POST(request: Request) {
   const rl = await checkSharedRateLimit(`demo:${ip}`, 25, 5 * 60_000);
   if (!rl.allowed) {
     return Response.json(
-      { error: "Demo sandbox rate limit reached. Please wait shortly." },
+      { error: "That is a lot of demo accounts at once. Try again in a few minutes." },
       { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
     );
   }
@@ -193,7 +193,7 @@ export async function POST(request: Request) {
   const parsed = DemoSchema.safeParse(body);
   if (!parsed.success) {
     return Response.json(
-      { error: "Demo mode permits only sandboxed customer and courier roles." },
+      { error: "Demo accounts are for customers and riders only." },
       { status: 403 }
     );
   }
@@ -217,7 +217,7 @@ export async function POST(request: Request) {
   const db = await getDb();
   const row = cachedRow ?? (await db.get(`SELECT * FROM users WHERE id = ?`, targetUserId));
   if (!row) {
-    return Response.json({ error: "Sandbox setup failed" }, { status: 500 });
+    return Response.json({ error: "The demo account could not be opened. Try again in a moment." }, { status: 500 });
   }
 
   const user = mapUserRow(row);
@@ -230,7 +230,7 @@ export async function POST(request: Request) {
       resourceId: sandboxId,
       ipAddress: ip,
       status: "success",
-      detail: `Issued sandboxed ${user.role} session`,
+      detail: `Opened a demo ${user.role === "courier" ? "rider" : user.role} account`,
     }),
   ]);
 

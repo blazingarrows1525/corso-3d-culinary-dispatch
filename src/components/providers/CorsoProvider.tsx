@@ -48,9 +48,9 @@ interface CorsoContextValue {
 const CorsoContext = createContext<CorsoContextValue | null>(null);
 const CART_STORAGE_KEY = "corso_cart_v1";
 
-export function CorsoProvider({ children }: { children: React.ReactNode }) {
+export function CorsoProvider({ maybeSignedIn, children }: { maybeSignedIn: boolean; children: React.ReactNode }) {
   const [user, setUser] = useState<PublicUser | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
+  const [authLoading, setAuthLoading] = useState(maybeSignedIn);
   const [cart, setCart] = useState<CartItem[]>([]);
   const cartHydratedRef = useRef(false);
   const [cartOpen, setCartOpen] = useState(false);

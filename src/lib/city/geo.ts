@@ -65,33 +65,39 @@ export class StreetRouter {
     return this.adj[i];
   }
 
-  nearest(p: Point): number {
-    let best = 0;
-    let bd = Infinity;
-    for (let i = 0; i < this.count; i++) {
-      const n = this.node(i);
-      const d = (n.x - p.x) ** 2 + (n.y - p.y) ** 2;
-      if (d < bd) {
-        bd = d;
-        best = i;
+  /** The closest spot on any street. A rider stops at the kerb, not inside the building. */
+  private kerb(p: Point) {
+    const e = this.graph.edges;
+    let best = { x: p.x, y: p.y, a: 0, b: 0, name: 0 };
+    let nearest = Infinity;
+    for (let i = 0; i < e.length; i += 5) {
+      const a = this.node(e[i]);
+      const b = this.node(e[i + 1]);
+      const [dx, dy] = [b.x - a.x, b.y - a.y];
+      const f = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+      const [x, y] = [a.x + dx * f, a.y + dy * f];
+      const d = Math.hypot(x - p.x, y - p.y);
+      if (d < nearest) {
+        nearest = d;
+        best = { x, y, a: e[i], b: e[i + 1], name: e[i + 4] };
       }
     }
     return best;
   }
 
-  /** A* over the street graph. */
+  /** A* over the street graph, from the kerb outside one address to the kerb outside the other. */
   route(fromLatLng: [number, number], toLatLng: [number, number]): CityRoute {
-    const from = toLocal(...fromLatLng);
-    const to = toLocal(...toLatLng);
-    const s = this.nearest(from);
-    const t = this.nearest(to);
-    const goal = this.node(t);
+    const from = this.kerb(toLocal(...fromLatLng));
+    const to = this.kerb(toLocal(...toLatLng));
+    const gap = (i: number, p: Point) => {
+      const n = this.node(i);
+      return Math.hypot(n.x - p.x, n.y - p.y);
+    };
     const g = new Float64Array(this.count).fill(Infinity);
     const prev = new Int32Array(this.count).fill(-1);
     const via = new Int32Array(this.count);
     const done = new Uint8Array(this.count);
-    const heap: Array<[number, number]> = [[0, s]];
-    g[s] = 0;
+    const heap: Array<[number, number]> = [];
     const push = (item: [number, number]) => {
       heap.push(item);
       let i = heap.length - 1;
@@ -121,45 +127,51 @@ export class StreetRouter {
       }
       return top;
     };
+    for (const i of [from.a, from.b]) {
+      g[i] = gap(i, from);
+      push([g[i] + gap(i, to) * 0.97, i]);
+    }
     while (heap.length) {
       const [, u] = pop();
       if (done[u]) continue;
       done[u] = 1;
-      if (u === t) break;
+      if (done[to.a] && done[to.b]) break;
       for (const e of this.adj[u]) {
         const c = g[u] + e.cost;
         if (c < g[e.to]) {
           g[e.to] = c;
           prev[e.to] = u;
           via[e.to] = e.name;
-          const n = this.node(e.to);
-          push([c + Math.hypot(n.x - goal.x, n.y - goal.y) * 0.97, e.to]);
+          push([c + gap(e.to, to) * 0.97, e.to]);
         }
       }
     }
 
+    const last = g[to.a] + gap(to.a, to) <= g[to.b] + gap(to.b, to) ? to.a : to.b;
+    const sameBlock = from.a === to.a && from.b === to.b;
     const path: number[] = [];
-    for (let i = t; i !== -1; i = prev[i]) path.unshift(i);
-    const reached = path[0] === s;
-    const points = reached ? [from, ...path.map((i) => this.node(i)), to] : [from, to];
+    if (!sameBlock && g[last] < Infinity) for (let i = last; i !== -1; i = prev[i]) path.unshift(i);
+
+    const end: Point = { x: to.x, y: to.y };
+    const points: Point[] = [{ x: from.x, y: from.y }];
     const streets: CityRoute["streets"] = [];
-    if (reached) {
-      for (let i = 1; i < path.length; i++) {
-        const a = this.node(path[i - 1]);
-        const b = this.node(path[i]);
-        const m = Math.hypot(a.x - b.x, a.y - b.y);
-        const name = this.graph.names[via[path[i]]];
-        const last = streets[streets.length - 1];
-        if (!name && last) last.metres += m;
-        else if (last && last.name === name) last.metres += m;
-        else if (name) streets.push({ name, metres: m });
-      }
-    }
+    const ride = (p: Point, nameIndex: number) => {
+      const a = points[points.length - 1];
+      const metres = Math.hypot(p.x - a.x, p.y - a.y);
+      if (metres < 0.5 && p !== end) return; // the address is right on the corner
+      points.push(p);
+      const name = this.graph.names[nameIndex];
+      const before = streets[streets.length - 1];
+      if (before && (!name || before.name === name)) before.metres += metres;
+      else if (name) streets.push({ name, metres });
+    };
+    path.forEach((i, k) => ride(this.node(i), k ? via[i] : from.name));
+    ride(end, to.name);
     const along = [0];
     for (let i = 1; i < points.length; i++) {
       along.push(along[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
     }
-    return { points, along, lengthM: along[along.length - 1], streets };
+    return { points, along, lengthM: Math.max(1, along[along.length - 1]), streets };
   }
 }
 

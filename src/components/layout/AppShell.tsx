@@ -37,9 +37,9 @@ function ConditionalOverlays() {
   );
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({ maybeSignedIn, children }: { maybeSignedIn: boolean; children: React.ReactNode }) {
   return (
-    <CorsoProvider>
+    <CorsoProvider maybeSignedIn={maybeSignedIn}>
       <LazyObservabilityProvider />
       <div className="flex min-h-screen flex-col">
         <Navbar />

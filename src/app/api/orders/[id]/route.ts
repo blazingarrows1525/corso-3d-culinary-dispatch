@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { getClientIp, requireAuth } from "@/lib/auth";
-import { scoreOrder } from "@/lib/ml/snapshot";
+import { forecastOrder } from "@/lib/ml/snapshot";
 import {
   cancelOrderForUser,
   getOrderByIdForViewer,
@@ -23,12 +23,12 @@ export async function GET(
   const { id } = await context.params;
   const { order, forbidden } = await getOrderByIdForViewer(id, auth.user);
   if (forbidden) {
-    return Response.json({ error: "Access denied to this order" }, { status: 403 });
+    return Response.json({ error: "This order belongs to someone else." }, { status: 403 });
   }
   if (!order) {
-    return Response.json({ error: "Order not found" }, { status: 404 });
+    return Response.json({ error: "There is no order with this number." }, { status: 404 });
   }
-  return Response.json({ order, forecast: scoreOrder(order) });
+  return Response.json({ order, forecast: await forecastOrder(order) });
 }
 
 export async function PATCH(
@@ -46,7 +46,7 @@ export async function PATCH(
   }
   const parsed = RateSchema.safeParse(body);
   if (!parsed.success) {
-    return Response.json({ error: "Invalid rating input" }, { status: 422 });
+    return Response.json({ error: "Pick a score from 1 to 5." }, { status: 422 });
   }
 
   const { id } = await context.params;

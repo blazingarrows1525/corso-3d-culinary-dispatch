@@ -69,14 +69,6 @@ p { text-wrap: pretty; }
 .on-dark :focus-visible, .on-dark:focus-visible { outline-color: #fff; }
 ::selection { background: var(--ink); color: var(--paper); }
 
-/* Display type: the same family, wider and tighter. */
-.font-display {
-  font-stretch: 108%;
-  letter-spacing: -0.03em;
-}
-/* Readings, prices, ids: proportional face with figures that line up. */
-.font-mono-tech { font-variant-numeric: tabular-nums; }
-
 .wrap { width: 100%; max-width: 1440px; margin-inline: auto; padding-inline: var(--gutter); }
 .title-xl { font-stretch: 112%; font-weight: 750; font-size: clamp(2.75rem, 6.6vw, 6.75rem); line-height: 0.93; letter-spacing: -0.045em; }
 .title-lg { font-stretch: 110%; font-weight: 720; font-size: clamp(2rem, 4.4vw, 4.25rem); line-height: 0.98; letter-spacing: -0.04em; }
@@ -104,22 +96,6 @@ p { text-wrap: pretty; }
 /* A temperature is always shown the same way: the number beside its own colour. */
 .temp { display: inline-flex; align-items: center; gap: 0.4rem; font-variant-numeric: tabular-nums; font-weight: 640; white-space: nowrap; }
 .temp::before { content: ""; width: 5px; height: 1.1em; background: var(--t, currentColor); box-shadow: 0 0 0 1px rgb(18 24 27 / 0.18); }
-
-.glass-panel { background: var(--card); border: 1px solid var(--line); }
-
-@keyframes pulse-ring {
-  0% { transform: scale(0.92); opacity: 0.75; }
-  70%, 100% { transform: scale(1.6); opacity: 0; }
-}
-.animate-pulse-ring { animation: pulse-ring 2.2s cubic-bezier(0.24, 0, 0.38, 1) infinite; }
-
-/* Thermal pour gauge (order tracker). */
-@keyframes corso-wave-drift {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
-}
-.pour-wave { animation: corso-wave-drift 6s linear infinite; }
-.pour-wave-slow { animation: corso-wave-drift 11s linear infinite reverse; }
 
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after {

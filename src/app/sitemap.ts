@@ -13,6 +13,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { path: "/security", priority: 0.7, freq: "weekly" },
     { path: "/support", priority: 0.7, freq: "weekly" },
     { path: "/ops", priority: 0.6, freq: "weekly" },
+    { path: "/credits", priority: 0.3, freq: "weekly" },
   ];
 
   let restaurantEntries: MetadataRoute.Sitemap = [];

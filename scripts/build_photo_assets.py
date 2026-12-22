@@ -5,16 +5,18 @@ square tiles (depth | food mask | relative heat). Greyscale keeps the three fiel
 chroma-subsampling bleed. Depth comes from Depth Anything V2 (small) and masks from BiRefNet,
 both run locally. The heat tile is a modelled 0-1 field, not a thermal photograph.
 
-Usage: python -I scripts/build_photo_assets.py <work_dir> <out_dir>
-  work_dir holds src/*.jpg, depth/*.png and mask/*.png
+Usage: python -I scripts/build_photo_assets.py <work_dir> <out_dir> [name ...]
+  work_dir holds src/*.jpg, depth/*.png and mask/*.png. Names limit the run to those photos.
 """
 import glob, os, sys
 import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
 
-W, OUT = sys.argv[1:3]
+W, OUT, *ONLY = sys.argv[1:]
 T = 512
+# Crops chosen by hand: this photo carries lettering across its top edge.
+FRAMES = {"item-verde-miso": (76, 152, 641, 717)}
 os.makedirs(OUT, exist_ok=True)
 
 def norm(a, lo=1, hi=99):
@@ -51,13 +53,15 @@ def save(im, name, widths, q=80):
             im.resize((w, round(im.height * w / im.width)), Image.LANCZOS).save(f"{OUT}/{name}-{w}.webp", quality=q, method=6)
 
 for f in sorted(glob.glob(f"{W}/src/*.jpg")):
-    n = os.path.basename(f)[:-4]; im = Image.open(f).convert("RGB"); w, h = im.size
+    n = os.path.basename(f)[:-4]
+    if ONLY and n not in ONLY: continue
+    im = Image.open(f).convert("RGB"); w, h = im.size
     if n.startswith("item-"):
         mask = np.asarray(Image.open(f"{W}/mask/{n}.png").convert("L"), np.float32)
         lab, k = nd.label(mask > 128)
         if k > 1:  # frame the main subject, not stray garnish
             sz = nd.sum(mask, lab, range(1, k + 1)); mask = np.where(np.isin(lab, 1 + np.where(sz > sz.max() * 0.3)[0]), mask, 0)
-        box = crop_box(mask, w, h); c = im.crop(box)
+        box = FRAMES.get(n) or crop_box(mask, w, h); c = im.crop(box)
         if c.width < 960: c = c.resize((960, 960), Image.LANCZOS)
         save(c, n, (320, 640, 960, 1400)); maps(n, box, (T, T), f"{OUT}/{n}-map.webp", w, h)
     else:
@@ -68,6 +72,7 @@ for f in sorted(glob.glob(f"{W}/src/*.jpg")):
         if n in ("rider-night", "k-flame", "k-oven", "k-chef"): maps(n, box, (T, round(T * bh / bw)), f"{OUT}/{n}-map.webp", w, h)
 
 # hero: the full ramen frame, wide and tall
+if ONLY and "item-ramen-black" not in ONLY: sys.exit()
 n = "item-ramen-black"; im = Image.open(f"{W}/src/{n}.jpg").convert("RGB"); w, h = im.size
 wide = (0, 0, w, h); save(im, "hero-wide", (1200, 2000), 80); maps(n, wide, (768, round(768 * h / w)), f"{OUT}/hero-wide-map.webp", w, h)
 tw = round(h * 0.74); x = min(max(round(w * 0.47 - tw / 2), 0), w - tw); tall = (x, 0, x + tw, h)

@@ -1,146 +1,235 @@
+/**
+ * What the 3D is allowed to cost, and what replaces it when it cannot run.
+ * Needs a real GPU for the first two lanes. Start it through `npm run test:browser`.
+ */
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
-import { chromium } from "playwright";
+import { BASE_URL, launch, openPage, runLanes, shot } from "./browser-kit.mjs";
 
-const PORT = process.env.PROBE_PORT || "3000";
-const BASE_URL = `http://127.0.0.1:${PORT}`;
-const SHOT_DIR =
-  "C:\\Users\\ASUS\\.gemini\\antigravity\\brain\\3a78a398-a8f6-4efe-91b9-febb0e35f9fa\\scratch";
+const MAX_LIVE = 2;
+/** Shaders are built in the background. When they were not, the page stood still for 1.7 seconds. */
+const MAX_FREEZE_MS = 600;
 
-fs.mkdirSync(SHOT_DIR, { recursive: true });
-
-const browser = await chromium.launch({
-  channel: "chrome",
-  headless: true,
-  args: ["--enable-webgl", "--ignore-gpu-blocklist"],
-});
-
-try {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  const page = await ctx.newPage();
-
-  const jsChunks = [];
-  page.on("response", async (res) => {
-    const url = res.url();
-    if (url.includes("/_next/static/chunks/") && url.endsWith(".js")) {
-      const txt = await res.text().catch(() => "");
-      jsChunks.push({
-        url: url.split("/").pop(),
-        hasThree:
-          txt.includes("WebGLRenderer") ||
-          txt.includes("RoomEnvironment") ||
-          txt.includes("GLTFLoader"),
-      });
+/** Counts live WebGL contexts, animation frames and freezes from inside the page, before any site code runs. */
+const PROBE = () => {
+  const live = new Set();
+  window.__peak = 0;
+  window.__frames = 0;
+  window.__freeze = 0;
+  new PerformanceObserver((list) => {
+    for (const task of list.getEntries()) window.__freeze = Math.max(window.__freeze, Math.round(task.duration));
+  }).observe({ entryTypes: ["longtask"] });
+  const original = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+    const gl = original.call(this, type, ...rest);
+    if (gl && String(type).startsWith("webgl") && this.isConnected) {
+      live.add(this);
+      window.__peak = Math.max(window.__peak, [...live].filter((c) => c.isConnected).length);
     }
+    return gl;
+  };
+  const raf = window.requestAnimationFrame.bind(window);
+  window.requestAnimationFrame = (cb) => {
+    window.__frames += 1;
+    return raf(cb);
+  };
+};
+
+const framesIn = async (page, ms) => {
+  await page.evaluate(() => (window.__frames = 0));
+  await page.waitForTimeout(ms);
+  return page.evaluate(() => window.__frames);
+};
+const assertSmooth = async (page, label) => {
+  const ms = await page.evaluate(() => window.__freeze);
+  assert.ok(ms <= MAX_FREEZE_MS, `${label} froze the page for ${ms} ms`);
+};
+/** Which ends of the route are on screen, clear of the edges of the map. */
+const endsInView = (page) =>
+  page.evaluate(() => {
+    const map = document.querySelector(".city-map").getBoundingClientRect();
+    return [...document.querySelectorAll(".city-pin")]
+      .filter((pin) => {
+        const box = pin.querySelector("span").getBoundingClientRect();
+        return getComputedStyle(pin).opacity === "1" && box.left >= map.left && box.right <= map.right && box.bottom <= map.bottom;
+      })
+      .map((pin) => pin.innerText.trim())
+      .sort();
   });
+const scrollTo = (page, selector, offset = 0) =>
+  page.evaluate(([s, o]) => {
+    const el = document.querySelector(s);
+    window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY + o, behavior: "instant" });
+  }, [selector, offset]);
 
-  await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
-  const initialThree = jsChunks.filter((c) => c.hasThree);
-  assert.equal(
-    initialThree.length,
-    0,
-    `Three.js leaked into initial / JS: ${initialThree.map((x) => x.url).join(", ")}`
-  );
-  assert.equal(await page.locator("canvas").count(), 0, "Expected 0 canvases on initial /");
-
-  // Activate Hero 3D
-  await page.getByRole("button", { name: "Dish Craft" }).click();
-  await page.waitForTimeout(900);
-  assert.equal(await page.locator("canvas").count(), 1, "Expected 1 canvas after Hero 3D activation");
-  assert.ok(
-    jsChunks.some((c) => c.hasThree),
-    "Expected lazy Three.js chunk to load on interaction"
-  );
-
-  const heroRegion = page.locator('[role="region"][aria-describedby]').first();
-  await heroRegion.waitFor({ state: "visible", timeout: 5000 });
-  const heroDescId = await heroRegion.getAttribute("aria-describedby");
-  const heroDescText = await page.locator(`#${heroDescId}`).innerText();
-  assert.ok(heroDescText.includes("Kurogane"), `Unexpected hero aria-describedby: ${heroDescText}`);
-
-  // Test keyboard orbit keys
-  await heroRegion.focus();
-  await page.keyboard.press("ArrowLeft");
-  await page.keyboard.press("+");
-  await page.keyboard.press("0");
-
-  // Inject RAF counter AFTER first interaction & verify 0 frames when scrolled offscreen or hidden
-  await page.evaluate(() => {
-    window.__rafCalls = 0;
-    const orig = window.requestAnimationFrame.bind(window);
-    window.requestAnimationFrame = (cb) => {
-      window.__rafCalls += 1;
-      return orig(cb);
-    };
+function watchForThree(page) {
+  const found = [];
+  page.on("response", async (res) => {
+    if (!/\/_next\/static\/.*\.js/.test(res.url())) return;
+    const code = await res.text().catch(() => "");
+    if (code.includes("WebGLRenderer")) found.push(res.url().split("/").pop());
   });
+  return found;
+}
 
-  // Scroll to a region with no live 3D (past the Kitchen-to-Doorstep story,
-  // whose own sticky scene is meant to render while it is on screen).
-  await page.evaluate(() => {
-    const story = document.querySelector('section[aria-label^="Kitchen to doorstep"]');
-    const y = story ? story.offsetTop + story.offsetHeight + 400 : 2600;
-    window.scrollTo({ top: y, behavior: "instant" });
-  });
-  await page.waitForTimeout(350);
-  await page.evaluate(() => {
-    window.__rafCalls = 0;
-  });
+async function landing(browser) {
+  const html = await (await fetch(BASE_URL)).text();
+  assert.doesNotMatch(html, /<canvas/, "The server sends photographs, never an empty canvas");
+
+  const { context, page, problems } = await openPage(browser);
+  await page.addInitScript(PROBE);
+  const three = watchForThree(page);
+  let reports = 0;
+  page.on("request", (req) => (reports += req.url().endsWith("/api/telemetry/frontend") ? 1 : 0));
+  await page.goto(BASE_URL, { waitUntil: "networkidle" });
+  assert.deepEqual(three, [], "three.js must not be part of the first load");
+
+  // The hero is a photograph first; the lens arrives on top of it.
+  await page.locator(".hero canvas").waitFor();
+  assert.deepEqual(three, [], "The photo lens runs without three.js");
+  await page.waitForTimeout(1200);
+  const hero = page.getByRole("group", { name: /^Heat view of/ }).first();
+  const describedBy = await hero.getAttribute("aria-describedby");
+  assert.ok((await page.locator(`[id="${describedBy}"]`).innerText()).length > 20, "The lens needs a written description");
+  const reading = () => page.locator(".hero-scale-mark").innerText();
+  await hero.focus();
+  const before = await reading();
+  for (let i = 0; i < 6; i += 1) await page.keyboard.press("ArrowLeft");
   await page.waitForTimeout(700);
-  const offscreenFrames = await page.evaluate(() => window.__rafCalls);
-  assert.equal(offscreenFrames, 0, `Expected 0 RAF frames when scrolled offscreen, got ${offscreenFrames}`);
+  assert.notEqual(await reading(), before, "Arrow keys must move the lens");
 
-  // Scroll back up cleanly, activate Spotlight 3D, check max 1 WebGL context
-  await page.evaluate(() => window.scrollTo(0, 950));
-  await page.waitForTimeout(300);
-  await page.getByRole("button", { name: "Explode Layers" }).click();
-  await page.waitForTimeout(800);
-  assert.equal(await page.locator("canvas").count(), 1, "Expected Hero evicted -> 1 live WebGL context");
+  await scrollTo(page, "#journey", 900);
+  await page.locator("#journey canvas").waitFor({ timeout: 20_000 });
+  await page.waitForTimeout(2500);
+  assert.ok(three.length > 0, "The city brings three.js with it");
+  await assertSmooth(page, "The journey");
+  await shot(page, "3d-journey");
 
-  // Check Explore page posters + modal GLTF dishes
-  await page.goto(`${BASE_URL}/explore`, { waitUntil: "networkidle" });
-  assert.equal(await page.locator("canvas").count(), 0, "Expected 0 WebGL canvases on /explore grid");
-  await page.screenshot({ path: path.join(SHOT_DIR, "13-explore-cards.png") });
+  await scrollTo(page, ".counter");
+  await page.locator(".counter canvas").waitFor({ timeout: 20_000 });
+  await page.waitForTimeout(3000);
+  await assertSmooth(page, "The counter");
+  await shot(page, "3d-counter");
 
-  // Open 3D Inspector Modal for 2 different model types (Pizza + Burger)
-  await page.getByRole("searchbox", { name: /Search dishes/i }).fill("Vulcano");
-  await page.waitForTimeout(250);
-  await page.getByRole("button", { name: /Inspect 3D/i }).first().click();
+  // The footer has nothing that moves, so nothing may be drawn.
+  await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
   await page.waitForTimeout(900);
-  await page.screenshot({ path: path.join(SHOT_DIR, "14-pizza-modal.png") });
+  assert.equal(await framesIn(page, 800), 0, "Scenes out of view must stop drawing");
 
-  await page.goto(`${BASE_URL}/explore`, { waitUntil: "networkidle" });
-  await page.getByRole("searchbox", { name: /Search dishes/i }).fill("Wagyu Smash");
-  await page.waitForTimeout(250);
-  await page.getByRole("button", { name: /Inspect 3D/i }).first().click();
+  await scrollTo(page, ".hero");
+  await page.waitForTimeout(1500);
+  const peak = await page.evaluate(() => window.__peak);
+  assert.ok(peak <= MAX_LIVE, `At most ${MAX_LIVE} live 3D views, saw ${peak}`);
+  // The moving temperature marker once sent a report on every frame.
+  assert.ok(reports >= 1 && reports <= 5, `A visit sends a handful of usage reports, saw ${reports}`);
+  assert.deepEqual(problems, []);
+  await context.close();
+}
+
+async function map(browser) {
+  const { context, page, problems } = await openPage(browser);
+  await page.addInitScript(PROBE);
+  await page.goto(`${BASE_URL}/auth`);
+  await page.getByRole("button", { name: /As a customer/ }).click();
+  await page.waitForURL(/\/orders/);
+  await page.getByRole("link", { name: "Follow it" }).first().click();
+  // Pressed while the city is still loading, so it has to be remembered.
+  await page.getByRole("button", { name: "Ride along" }).click();
+  await page.locator(".city-map[data-state=live]").waitFor({ timeout: 20_000 });
+  await page.waitForTimeout(3000);
+  assert.ok((await endsInView(page)).length < 2, "Riding along must bring the camera down into the street");
+  await page.getByRole("button", { name: "Whole route" }).click();
+  await page.waitForTimeout(3000);
+  assert.deepEqual(await endsInView(page), ["Kurogane Ramen Lab", "Your door"], "The whole route has to show both ends");
+  const region = page.getByRole("region", { name: "Your delivery on a 3D map" });
+  await region.locator("canvas").waitFor({ timeout: 20_000 });
+  await page.waitForTimeout(3500);
+  await assertSmooth(page, "Opening a delivery");
+  await region.focus();
+  const still = await region.screenshot();
+  for (let i = 0; i < 5; i += 1) await page.keyboard.press("ArrowRight");
   await page.waitForTimeout(900);
-  await page.screenshot({ path: path.join(SHOT_DIR, "15-burger-modal.png") });
+  assert.ok(!still.equals(await region.screenshot()), "Arrow keys must turn the map");
+  await shot(page, "3d-map-turned");
 
-  // Check Ops geographic lat/lng observatory
-  await page.goto(`${BASE_URL}/ops`, { waitUntil: "networkidle" });
-  await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/api/ops/overview") && r.status() === 200, {
-      timeout: 20000,
-    }),
-    page.getByRole("button", { name: /Try Sandboxed Courier Dispatch Demo/i }).click(),
-  ]);
-  const opsRegion = page.locator('[aria-label="3D Geographic District Operations Map"][aria-describedby]');
-  await opsRegion.waitFor({ state: "visible", timeout: 12000 });
-  await page.waitForTimeout(900);
-  const opsDescId = await opsRegion.getAttribute("aria-describedby");
-  const opsDescText = await page.locator(`#${opsDescId}`).innerText();
-  assert.ok(opsDescText.includes("40.7"), `Expected geographic lat/lng summary, got: ${opsDescText}`);
-  await page.screenshot({ path: path.join(SHOT_DIR, "16-ops-geo-live.png") });
+  const orderUrl = page.url();
 
-  // Check Restaurant 390px mobile zero overflow
-  const mCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  const mPage = await mCtx.newPage();
-  await mPage.goto(`${BASE_URL}/restaurants/kurogane-ramen-lab`, { waitUntil: "networkidle" });
-  const restOverflow = await mPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  assert.equal(restOverflow, 0, `Expected 0px overflow on mobile restaurant page, got ${restOverflow}`);
-  await mPage.screenshot({ path: path.join(SHOT_DIR, "17-restaurant-mobile.png") });
+  // Many dishes, one pointer: opening several photos may never pile up contexts.
+  await page.goto(`${BASE_URL}/explore`);
+  assert.equal(await page.locator("canvas").count(), 0, "The menu opens as plain photographs");
+  const photos = page.locator("article .photo-lens");
+  for (let i = 0; i < 5; i += 1) {
+    await photos.nth(i).scrollIntoViewIfNeeded();
+    await photos.nth(i).hover();
+    await page.waitForTimeout(450);
+  }
+  const peak = await page.evaluate(() => window.__peak);
+  assert.ok(peak >= 1 && peak <= MAX_LIVE, `Between 1 and ${MAX_LIVE} live photo lenses, saw ${peak}`);
 
-  console.log("[PASS] G8 & G9 3D/Accessibility Runtime Probes ALL PASSED!");
+  // Opening a dish and asking for the heat view has to answer promptly.
+  await page.getByRole("button", { name: "Kurogane Black Garlic Tonkotsu", exact: true }).click();
+  await page.getByRole("button", { name: "Heat", exact: true }).click();
+  const asked = Date.now();
+  await page.locator('dialog .photo-lens[data-live="true"], [role="dialog"] .photo-lens[data-live="true"]').waitFor({ timeout: 10_000 });
+  const waited = Date.now() - asked;
+  await page.waitForTimeout(1500);
+  await shot(page, "3d-dish-heat");
+  assert.ok(waited < 3000, `The heat view took ${waited} ms to appear`);
+  console.log(`       heat view in an opened dish: ${waited} ms`);
+
+  // The same delivery on a phone.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(orderUrl);
+  await page.locator(".city-map[data-state=live]").waitFor({ timeout: 20_000 });
+  await page.waitForTimeout(3000);
+  await shot(page, "3d-map-phone");
+  assert.deepEqual(await endsInView(page), ["Kurogane Ramen Lab", "Your door"], "The whole route has to fit a phone too");
+  assert.deepEqual(problems, []);
+  await context.close();
+}
+
+/** The landing page for someone whose graphics card, settings or eyes ask for less. */
+async function without(browser, { options = {}, prepare, check }) {
+  const { context, page, problems } = await openPage(browser, options);
+  await page.addInitScript(PROBE);
+  if (prepare) await page.addInitScript(prepare);
+  await page.goto(BASE_URL, { waitUntil: "load" });
+  await page.waitForTimeout(3000);
+  await check(page);
+  assert.deepEqual(problems, []);
+  await context.close();
+}
+
+const photographsOnly = (name) => async (page) => {
+  assert.equal(await page.locator("canvas").count(), 0, "Photographs only");
+  const loaded = await page.locator(".hero img").evaluate((img) => img.complete && img.naturalWidth > 0);
+  assert.ok(loaded, "The hero photograph must be there");
+  await scrollTo(page, "#journey", 900);
+  await page.waitForTimeout(1500);
+  assert.equal(await page.locator("canvas").count(), 0, "The journey falls back to a photograph");
+  assert.ok(await page.locator("#journey img").first().isVisible());
+  assert.ok(await page.locator(".journey-card").first().innerText(), "The story still reads as text");
+  await shot(page, name);
+};
+
+const [gpu, software] = await Promise.all([launch(true), launch(false)]);
+try {
+  await runLanes("3D", {
+    "Landing: late, light and quiet when out of view": () => landing(gpu),
+    "Map and menu: keyboard, and never more than two at once": () => map(gpu),
+    "No graphics card: photographs": () => without(software, { check: photographsOnly("3d-none") }),
+    "Graphics switched off: photographs": () =>
+      without(gpu, { prepare: () => localStorage.setItem("corso_graphics_v1", "off"), check: photographsOnly("3d-off") }),
+    "Reduced motion: one still frame, then nothing": () =>
+      without(gpu, {
+        options: { reducedMotion: "reduce" },
+        check: async (page) => {
+          await page.locator(".hero canvas").waitFor();
+          await page.waitForTimeout(800);
+          assert.equal(await framesIn(page, 1000), 0, "Nothing may keep moving");
+          await shot(page, "3d-reduced-motion");
+        },
+      }),
+  });
 } finally {
-  await browser.close();
+  await Promise.all([gpu.close(), software.close()]);
 }

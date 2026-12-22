@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { SignInPrompt } from "@/components/layout/SignInPrompt";
 import { useCorso } from "@/components/providers/CorsoProvider";
-import type { AuditLogRecord } from "@/lib/types";
+import { STATUS_LABEL } from "@/lib/order-status";
+import type { AuditLogRecord, OrderStatus } from "@/lib/types";
 
 interface SessionInfo {
   id: string;
@@ -29,7 +30,26 @@ function device(userAgent: string): string {
   return [browser?.[1] ?? "A browser", system && `on ${system[1]}`].filter(Boolean).join(" ");
 }
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const EVENTS: Record<string, string> = {
+  AUTH_LOGIN_SUCCESS: "Signed in",
+  AUTH_LOGIN_FAILED: "Failed sign-in",
+  AUTH_LOGIN_RATE_LIMITED: "Sign-in paused",
+  AUTH_LOGOUT: "Signed out",
+  AUTH_REGISTER_SUCCESS: "Account created",
+  CHAT_ESCALATED_TO_HUMAN: "Asked for a person",
+  CHAT_THREAD_CREATED: "Wrote to us",
+  DELIVERY_OTP_LOCKED: "Delivery locked",
+  DELIVERY_OTP_MISMATCH: "Wrong delivery code",
+  DEMO_SANDBOX_LOGIN: "Demo account opened",
+  GDPR_DATA_EXPORTED: "Data downloaded",
+  ORDER_CREATED: "Order placed",
+  ORDER_TRANSITION_ROLE_DENIED: "Change refused",
+  RBAC_FORBIDDEN: "Not allowed",
+  SESSIONS_REVOKED_OTHER: "Other devices signed out",
+};
 const plain = (action: string) => {
+  const stage = STATUS_LABEL[action.replace("ORDER_STAGE_", "") as OrderStatus];
+  if (EVENTS[action] ?? stage) return EVENTS[action] ?? `Order ${stage.toLowerCase()}`;
   const words = action.toLowerCase().replaceAll(/[._]/g, " ");
   return words[0].toUpperCase() + words.slice(1);
 };

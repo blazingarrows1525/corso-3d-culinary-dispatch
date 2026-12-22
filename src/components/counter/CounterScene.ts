@@ -73,7 +73,7 @@ export class CounterScene {
   private lastStatus = "";
   private maxSamples: number;
 
-  private constructor(
+  constructor(
     private host: HTMLElement,
     private opts: { tier: GpuTier; still: boolean; onStatus: (s: CounterStatus) => void; onPick: (id: IngredientId) => void }
   ) {
@@ -106,17 +106,12 @@ export class CounterScene {
     this.camera.lookAt(this.controls.target);
   }
 
-  static async create(host: HTMLElement, opts: CounterScene["opts"]): Promise<CounterScene> {
-    const s = new CounterScene(host, opts);
-    try {
-      await s.renderer.init();
-      await s.build();
-      s.resize();
-      return s;
-    } catch (e) {
-      s.dispose();
-      throw e;
-    }
+  async load(): Promise<void> {
+    await this.renderer.init();
+    if (this.disposed) return;
+    await this.build();
+    if (this.disposed) return;
+    this.resize();
   }
 
   private steel(): THREE.MeshPhysicalMaterial {
@@ -161,6 +156,7 @@ export class CounterScene {
       new HDRLoader().loadAsync("/scans/kitchen.hdr"),
       ...files.map((f) => loader.loadAsync(`/scans/${f}.glb`)),
     ]);
+    if (this.disposed) return;
     env.mapping = THREE.EquirectangularReflectionMapping;
     this.scene.environment = env;
     this.scene.environmentIntensity = 0.55;
@@ -230,6 +226,7 @@ export class CounterScene {
     key.intensity = 1.1;
     if (backend.isWebGPUBackend && this.opts.tier !== "low" && !this.opts.still) {
       const { WebGPUPathTracer } = await import("three-gpu-pathtracer/webgpu");
+      if (this.disposed) return;
       const t = new WebGPUPathTracer(this.renderer);
       t.maxSamples = this.maxSamples;
       t.maxBounces = 6;

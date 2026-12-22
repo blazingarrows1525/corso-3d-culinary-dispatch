@@ -2,13 +2,8 @@
 
 import { Minus, Plus } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import {
-  QUALITY_EVENT,
-  acquireWebGLSlot,
-  createViewportPauseController,
-  getGpuTier,
-  prefersReducedMotion,
-} from "@/lib/gpu-runtime";
+import { createViewportPauseController, occupyGpu, prefersReducedMotion } from "@/lib/gpu-runtime";
+import { sceneState, useGpuNear, type ScenePhase } from "@/lib/use-gpu-near";
 import { newYorkHour, newYorkHourToDate, toLocal, type CityRoute } from "@/lib/city/geo";
 import { thermalCss } from "@/lib/thermal";
 import type { CityCamera, CityPin, CityScene } from "./CityScene";
@@ -31,10 +26,12 @@ export interface CityMapProps {
   description: string;
   controls?: boolean;
   courierTag?: boolean;
-  radius?: number;
   className?: string;
   fallback?: React.ReactNode;
 }
+
+/** Until the weather arrives. */
+const CLEAR_SKY = { rainMm: 0, snowCm: 0, cloudPct: 25, windDeg: 270 };
 
 function clock(h: number) {
   const m = Math.round(((h % 24) + 24) % 24 * 60) % 1440;
@@ -56,62 +53,34 @@ export function CityMap({
   description,
   controls = true,
   courierTag = true,
-  radius,
   className = "",
   fallback,
 }: CityMapProps) {
   const uid = useId();
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<CityScene | null>(null);
-  const [state, setState] = useState<"idle" | "loading" | "live" | "off">("idle");
-  const [near, setNear] = useState(false);
+  const tier = useGpuNear(hostRef, "35% 0px");
+  const [phase, setPhase] = useState<ScenePhase>("waiting");
+  const state = sceneState(tier, phase);
   const [hour, setHour] = useState<number | null>(null);
-  const [revision, setRevision] = useState(0);
   const now = useCityNow();
 
-  const live = useRef({ tempAt, progress, camera, journey, onCameraReleased, onRoute, pins, courierTag });
+  const environment = () => [hour === null ? new Date() : newYorkHourToDate(hour), now ?? CLEAR_SKY] as const;
+  const live = useRef({ tempAt, progress, camera, journey, onCameraReleased, onRoute, pins, courierTag, environment });
   useEffect(() => {
-    live.current = { tempAt, progress, camera, journey, onCameraReleased, onRoute, pins, courierTag };
+    live.current = { tempAt, progress, camera, journey, onCameraReleased, onRoute, pins, courierTag, environment };
   });
-
-  useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-    const io = new IntersectionObserver(([e]) => setNear(Boolean(e?.isIntersecting)), {
-      rootMargin: "35% 0px",
-    });
-    io.observe(host);
-    const again = () => setRevision((v) => v + 1);
-    window.addEventListener(QUALITY_EVENT, again);
-    return () => {
-      io.disconnect();
-      window.removeEventListener(QUALITY_EVENT, again);
-    };
-  }, []);
 
   const fromKey = from?.join(",");
   const toKey = to?.join(",");
 
   useEffect(() => {
     const host = hostRef.current;
-    if (!near || !host) return;
-    const tier = getGpuTier();
-    if (tier === "none") {
-      setState("off");
-      return;
-    }
-    let cancelled = false;
-    let cleanup = () => {};
-    setState("loading");
-    const release = acquireWebGLSlot(`city-${uid}`, () => {
-      cleanup();
-      cleanup = () => {};
-      if (!cancelled) setState("idle");
-    });
-
-    import("./CityScene")
-      .then(async ({ CityScene }) => {
-        if (cancelled) return;
+    if (!host || !tier || tier === "none") return;
+    const leave = occupyGpu(
+      async (signal, onLost) => {
+        const { CityScene } = await import("./CityScene");
+        signal.throwIfAborted();
         const pts = [...(from ? [from] : []), ...(to ? [to] : []), ...(from ? [] : live.current.pins.map((p) => [p.lat, p.lng] as [number, number]))].map((p) => toLocal(p[0], p[1]));
         const focus = {
           x: pts.reduce((s, p) => s + p.x, 0) / Math.max(1, pts.length),
@@ -122,8 +91,8 @@ export function CityMap({
           tier,
           still: prefersReducedMotion(),
           focus,
-          radius: radius ?? (tier === "low" ? reach + 520 : 4000),
-          onLost: () => setState("off"),
+          radius: tier === "low" ? reach + 520 : 4000,
+          onLost,
           onFrameProgress: ({ t }) => {
             const f = live.current.tempAt;
             if (f && live.current.courierTag) {
@@ -132,12 +101,14 @@ export function CityMap({
             }
           },
         });
-        cleanup = () => {
+        signal.addEventListener("abort", () => {
           sceneRef.current = null;
           scene.dispose();
-        };
+        });
         await scene.load();
-        if (cancelled) return;
+        signal.throwIfAborted();
+        // From here on it follows the page, so a button pressed while the picture is still being prepared counts.
+        sceneRef.current = scene;
         scene.setPins(live.current.pins);
         if (from && to) {
           const route = scene.setRoute(from, to, live.current.tempAt ?? (() => 60));
@@ -146,41 +117,32 @@ export function CityMap({
         scene.setProgress(live.current.progress);
         if (live.current.journey !== undefined) scene.setJourney(live.current.journey);
         else scene.setCamera(live.current.camera, () => live.current.onCameraReleased?.());
+        await scene.prepare(...live.current.environment());
+        signal.throwIfAborted();
         const vp = createViewportPauseController(host, (on) => (on ? scene.run() : scene.stop()));
         const ro = new ResizeObserver(() => scene.resize());
         ro.observe(host);
-        cleanup = () => {
-          sceneRef.current = null;
+        signal.addEventListener("abort", () => {
           vp.dispose();
           ro.disconnect();
-          scene.dispose();
-        };
-        sceneRef.current = scene;
-        setState("live");
+        });
+        setPhase("live");
         if (vp.isActive()) scene.run();
-      })
-      .catch(() => {
-        cleanup();
-        cleanup = () => {};
-        if (!cancelled) setState("off");
-      });
+      },
+      { evicted: () => setPhase("evicted"), failed: () => setPhase("failed") }
+    );
 
     return () => {
-      cancelled = true;
-      cleanup();
-      release();
+      leave();
+      setPhase("waiting");
     };
     // Endpoints are compared by value; live props flow through the ref.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [near, fromKey, toKey, radius, revision, uid]);
+  }, [tier, fromKey, toKey]);
 
   useEffect(() => {
     if (state !== "live") return;
-    const apply = () =>
-      sceneRef.current?.setEnvironment(
-        hour === null ? new Date() : newYorkHourToDate(hour),
-        now ?? { rainMm: 0, snowCm: 0, cloudPct: 25, windDeg: 270 }
-      );
+    const apply = () => sceneRef.current?.setEnvironment(...live.current.environment());
     apply();
     if (hour !== null) return;
     const id = window.setInterval(apply, 120_000);
@@ -234,7 +196,7 @@ export function CityMap({
         {state !== "live" && (
           <div className="city-fallback">
             {fallback}
-            {state === "loading" && <span className="city-loading">Loading 15,021 real buildings</span>}
+            {state === "loading" && <span className="city-loading">Loading 20,482 real buildings</span>}
             {state === "off" && !fallback && (
               <span className="city-loading">3D view is off on this device. The ride details are listed alongside.</span>
             )}

@@ -88,10 +88,10 @@ export default function AuthPage() {
   const register = mode === "register";
   return (
     <div className="grid lg:min-h-[calc(100svh-4rem)] lg:grid-cols-2">
-      <div className="relative order-last min-h-[320px] bg-night text-white lg:order-first">
+      <div className="relative order-last flex flex-col justify-end bg-night text-white lg:order-first">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/food/rider-night-1200.webp" srcSet="/food/rider-night-640.webp 640w, /food/rider-night-1200.webp 1200w" sizes="(min-width: 1024px) 50vw, 100vw" alt="A rider crossing the city at night" width={1200} height={1500} className="absolute inset-0 h-full w-full object-cover" />
-        <div className="on-dark absolute inset-x-0 bottom-0 space-y-5 bg-gradient-to-t from-night via-night/85 to-transparent p-6 pt-24 lg:p-12 lg:pt-32">
+        <div className="on-dark relative space-y-5 bg-gradient-to-t from-night via-night/85 to-transparent p-6 pt-56 lg:p-12 lg:pt-32">
           <h2 className="title-lg">Just looking?</h2>
           <p>Each demo is a private copy with its own order. Nothing you do reaches anyone else.</p>
           <div className="grid gap-3 sm:grid-cols-2">

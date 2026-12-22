@@ -1,6 +1,6 @@
 import { getMlRegistryReport } from "./ml/engine";
-import { scoreOrder } from "./ml/snapshot";
-import { listMenuItems, listOrdersForViewer } from "./queries";
+import { forecastOrder } from "./ml/snapshot";
+import { listMenuItems, listOrdersForViewer, listPromoCodes } from "./queries";
 import { STATUS_LABEL } from "./order-status";
 import { money } from "./photos";
 import type { ChatAttachment, PublicUser } from "./types";
@@ -55,7 +55,7 @@ export async function generateAiConciergeReply(
     text.includes("model")
   ) {
     const { ride, counts } = getMlRegistryReport();
-    const forecast = activeOrder && scoreOrder(activeOrder);
+    const forecast = activeOrder && (await forecastOrder(activeOrder));
     return {
       content: `${
         forecast
@@ -167,23 +167,10 @@ export async function generateAiConciergeReply(
     text.includes("code") ||
     text.includes("free")
   ) {
-    attachments.push(
-      {
-        type: "promo_card",
-        title: "CORSO3D",
-        subtitle: "20% off orders over $20",
-        data: { code: "CORSO3D" },
-      },
-      {
-        type: "promo_card",
-        title: "ZEROFEE",
-        subtitle: "Free delivery on orders over $15",
-        data: { code: "ZEROFEE" },
-      }
-    );
+    const codes = await listPromoCodes();
+    attachments.push(...codes.map((c) => ({ type: "promo_card" as const, title: c.code, subtitle: c.description, data: { code: c.code } })));
     return {
-      content:
-        "These work right now. Type one at checkout.\nCORSO3D: 20% off orders over $20\nFRESH15: $15 off orders over $35\nZEROFEE: free delivery on orders over $15",
+      content: "These work right now. Type one at checkout.",
       attachments,
       suggestHumanHandoff: false,
     };

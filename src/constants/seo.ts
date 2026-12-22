@@ -1,5 +1,5 @@
 export const SITE_NAME = "CORSO";
-export const SITE_TAGLINE = "3D Culinary Dispatch & Verified Food Delivery";
+export const SITE_TAGLINE = "Hot food that can prove it stayed hot";
 
 const rawOrigin =
   process.env.NEXT_PUBLIC_SITE_URL ||
@@ -12,17 +12,6 @@ const rawOrigin =
 export const SITE_URL = rawOrigin.replace(/\/+$/, "");
 
 export const DEFAULT_DESCRIPTION =
-  "End-to-end secure food delivery platform featuring live 3D urban dispatch, X-Ray dish inspection, SHA-256 thermal chain-of-custody proofs, scikit-learn ML quality gates, and AI + Human concierge support.";
+  "A food delivery demonstration with a live temperature on every order. Follow the ride across a 3D map of Lower Manhattan, see how hot your dinner will arrive, and check the signed record at the door.";
 
-export const DEFAULT_OG_IMAGE = "/opengraph-image";
-export const TWITTER_HANDLE = "@corsodispatch";
-
-export const SITE_KEYWORDS = [
-  "3D food delivery",
-  "WebGL dish inspector",
-  "thermal chain of custody",
-  "ML delivery prediction",
-  "scikit-learn dispatch gates",
-  "SHA-256 proof of delivery",
-  "AI human concierge food delivery",
-];
+export const DEFAULT_OG_IMAGE = "/og.jpg";

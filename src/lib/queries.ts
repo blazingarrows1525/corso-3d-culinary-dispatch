@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { getDb } from "./db";
 import { emitOrderUpdate } from "./event-bus";
 import { recordAuditLog } from "./auth";
+import { STATUS_LABEL } from "./order-status";
 import {
   computeEvidenceHash,
   generateOtp6,
@@ -168,6 +169,13 @@ export async function getPromoByCode(code: string) {
     minSubtotalCents: Number(row.min_subtotal_cents),
     description: String(row.description),
   };
+}
+
+/** The codes that work today, in the words the assistant uses for them. */
+export async function listPromoCodes(): Promise<Array<{ code: string; description: string }>> {
+  const db = await getDb();
+  const rows = await db.all(`SELECT code, description FROM promo_codes WHERE active = 1 ORDER BY code`);
+  return rows.map((r) => ({ code: String(r.code), description: String(r.description) }));
 }
 
 export async function calculateDiscountCents(
@@ -646,7 +654,7 @@ export async function createOrderFromCheckout(
     resourceId: orderId,
     ipAddress,
     status: "success",
-    detail: `Placed order ${orderId} ($${(totalCents / 100).toFixed(2)}) with seal ${sealCode}`,
+    detail: `Placed ${orderId} for $${(totalCents / 100).toFixed(2)}`,
   });
 
   const created = (await getOrderByIdForViewer(orderId, user)).order!;
@@ -772,7 +780,7 @@ export async function advanceOrderStage(params: {
   );
 
   if (!row) {
-    return { order: null as unknown as OrderRecord, error: "Order not found", statusCode: 404 };
+    return { order: null as unknown as OrderRecord, error: "There is no order with this number.", statusCode: 404 };
   }
 
   // Cross-sandbox tenant guard
@@ -781,7 +789,7 @@ export async function advanceOrderStage(params: {
     if (!params.actor.sandboxId || ordSbx !== params.actor.sandboxId) {
       return {
         order: null as unknown as OrderRecord,
-        error: "Access denied outside sandbox scope",
+        error: "This order belongs to someone else.",
         statusCode: 403,
       };
     }
@@ -791,7 +799,7 @@ export async function advanceOrderStage(params: {
   if (currentStatus === "DELIVERED" || currentStatus === "CANCELLED") {
     return {
       order: null as unknown as OrderRecord,
-      error: `Order is already in terminal state ${currentStatus}`,
+      error: `This order is already ${STATUS_LABEL[currentStatus].toLowerCase()}.`,
       statusCode: 409,
     };
   }
@@ -800,7 +808,7 @@ export async function advanceOrderStage(params: {
   if (!nextStatus || nextStatus === "CANCELLED") {
     return {
       order: null as unknown as OrderRecord,
-      error: "Invalid next order stage",
+      error: "That is not a step an order can take.",
       statusCode: 422,
     };
   }
@@ -818,25 +826,25 @@ export async function advanceOrderStage(params: {
         resourceId: params.orderId,
         ipAddress: params.ipAddress,
         status: "denied",
-        detail: `Role ${params.actor.role} attempted transition to ${nextStatus}`,
+        detail: `A ${params.actor.role.replace("_", " ")} account tried to mark ${params.orderId} as ${STATUS_LABEL[nextStatus].toLowerCase()}`,
       });
       return {
         order: null as unknown as OrderRecord,
-        error: "Customers can only cancel before PREPARING; fulfillment stages require Kitchen or Courier authorization.",
+        error: "Only the kitchen and the rider can move an order on.",
         statusCode: 403,
       };
     }
     if (params.actor.role === "merchant" && !merchantStages.includes(nextStatus)) {
       return {
         order: null as unknown as OrderRecord,
-        error: "Merchant kitchens can only advance CONFIRMED, PREPARING, and QUALITY_SEALED stages.",
+        error: "Kitchens can accept, cook and seal an order. The rider does the rest.",
         statusCode: 403,
       };
     }
     if (params.actor.role === "courier" && !courierStages.includes(nextStatus)) {
       return {
         order: null as unknown as OrderRecord,
-        error: "Couriers can only advance PICKED_UP, IN_TRANSIT, ARRIVING, and DELIVERED stages.",
+        error: "Riders can pick up, ride and hand over. The kitchen does the rest.",
         statusCode: 403,
       };
     }
@@ -858,7 +866,7 @@ export async function advanceOrderStage(params: {
   if (nextIdx !== curIdx + 1) {
     return {
       order: null as unknown as OrderRecord,
-      error: `Invalid stage sequence: cannot jump from ${currentStatus} to ${nextStatus}`,
+      error: `An order cannot go from ${STATUS_LABEL[currentStatus].toLowerCase()} straight to ${STATUS_LABEL[nextStatus].toLowerCase()}.`,
       statusCode: 422,
     };
   }
@@ -876,11 +884,11 @@ export async function advanceOrderStage(params: {
         resourceId: params.orderId,
         ipAddress: params.ipAddress,
         status: "denied",
-        detail: "Delivery OTP locked after 5 failed attempts.",
+        detail: `${params.orderId} is locked after five wrong delivery codes`,
       });
       return {
         order: null as unknown as OrderRecord,
-        error: "Delivery OTP verification locked after 5 failed attempts. Contact Human Support.",
+        error: "Five wrong codes, so this delivery is locked. Ask support to help.",
         statusCode: 423,
       };
     }
@@ -889,7 +897,7 @@ export async function advanceOrderStage(params: {
     if (!supplied) {
       return {
         order: null as unknown as OrderRecord,
-        error: "6-digit customer delivery OTP is mandatory to mark an order DELIVERED.",
+        error: "Type the customer's six-digit code to hand over.",
         statusCode: 422,
       };
     }
@@ -917,14 +925,14 @@ export async function advanceOrderStage(params: {
         ipAddress: params.ipAddress,
         status: "denied",
         detail: shouldLock
-          ? `Locked order after ${nextAttempts} failed OTP attempts.`
-          : `Invalid 6-digit delivery OTP (${nextAttempts}/5 attempts).`,
+          ? `${params.orderId} is locked after ${nextAttempts} wrong delivery codes`
+          : `Wrong delivery code for ${params.orderId}, try ${nextAttempts} of 5`,
       });
       return {
         order: null as unknown as OrderRecord,
         error: shouldLock
-          ? "Delivery OTP locked after 5 failed attempts. Escalate to Human Support."
-          : `Invalid 6-digit delivery OTP (${nextAttempts}/5 failed attempts).`,
+          ? "Five wrong codes, so this delivery is locked. Ask support to help."
+          : `Wrong code. ${5 - nextAttempts} more ${nextAttempts === 4 ? "try" : "tries"} before it locks.`,
         statusCode: shouldLock ? 423 : 422,
       };
     }
@@ -1101,7 +1109,7 @@ export async function advanceOrderStage(params: {
     resourceId: params.orderId,
     ipAddress: params.ipAddress,
     status: "success",
-    detail: `Transitioned ${params.orderId} from ${currentStatus} -> ${nextStatus} (${newTempC}°C)`,
+    detail: `${params.orderId} went from ${STATUS_LABEL[currentStatus].toLowerCase()} to ${STATUS_LABEL[nextStatus].toLowerCase()} at ${newTempC} °C`,
   });
 
   // Return hydrated view for actor (or full customer view if admin/owner)
@@ -1117,14 +1125,14 @@ export async function cancelOrderForUser(
 ): Promise<{ order?: OrderRecord; error?: string; statusCode?: number }> {
   const db = await getDb();
   const row = await db.get(`SELECT * FROM orders WHERE id = ?`, orderId);
-  if (!row) return { error: "Order not found", statusCode: 404 };
+  if (!row) return { error: "There is no order with this number.", statusCode: 404 };
   if (user.role === "customer" && String(row.customer_id) !== user.id) {
     return { error: "Forbidden", statusCode: 403 };
   }
   const status = String(row.status) as OrderStatus;
   if (!["PLACED", "CONFIRMED", "PREPARING", "QUALITY_SEALED"].includes(status)) {
     return {
-      error: "Order is already with courier and cannot be self-cancelled. Please escalate to Human Support.",
+      error: "It is too late to cancel this order here. Ask support to help.",
       statusCode: 409,
     };
   }
@@ -1142,7 +1150,7 @@ export async function cancelOrderForUser(
     resourceId: orderId,
     ipAddress,
     status: "success",
-    detail: `Cancelled order ${orderId} from stage ${status} with automatic refund initiation.`,
+    detail: `Cancelled ${orderId}. Nothing was charged.`,
   });
 
   const updated = (await getOrderByIdForViewer(orderId, user)).order!;
@@ -1158,12 +1166,12 @@ export async function rateOrderForCustomer(
 ): Promise<{ order?: OrderRecord; error?: string; statusCode?: number }> {
   const db = await getDb();
   const row = await db.get(`SELECT * FROM orders WHERE id = ?`, orderId);
-  if (!row) return { error: "Order not found", statusCode: 404 };
+  if (!row) return { error: "There is no order with this number.", statusCode: 404 };
   if (String(row.customer_id) !== user.id && user.role !== "admin") {
     return { error: "Forbidden", statusCode: 403 };
   }
   if (String(row.status) !== "DELIVERED") {
-    return { error: "Only delivered orders can be rated.", statusCode: 422 };
+    return { error: "You can review an order once it is delivered.", statusCode: 422 };
   }
   await db.run(
     `UPDATE orders SET rating = ?, review_comment = ?, updated_at = ? WHERE id = ?`,

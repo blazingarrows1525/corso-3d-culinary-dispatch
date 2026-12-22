@@ -59,7 +59,7 @@ for (let i = 0; i < N / PER; i++) {
 const seconds = (Date.now() - started) / 1000;
 for (const [name, cases] of Object.entries(wrong)) console.log("WRONG", name, cases.length, JSON.stringify(cases[0]));
 assert.deepEqual(Object.keys(wrong), []);
-console.log(`[PASS] ${N.toLocaleString()} predictions, none impossible (${((seconds / N) * 1e6).toFixed(0)} µs each)`);
+console.log(`[PASS] ${N.toLocaleString("en-US")} predictions, none impossible (${((seconds / N) * 1e6).toFixed(0)} µs each)`);
 
 const file = process.argv[3];
 if (file) {
@@ -78,6 +78,6 @@ if (file) {
     const said = model.metrics[name];
     assert.equal(got.rides, said.rides);
     assert.ok(Math.abs(got.mae - said.maeMinutes) < 0.01 && Math.abs(got.inside - said.rangeCoveragePct) < 0.1 && Math.abs(got.auc - said.lateAuc) < 0.002);
-    console.log(`[PASS] ${name}: ${got.rides.toLocaleString()} real rides replayed, ${got.mae.toFixed(2)} min off, ${got.inside.toFixed(1)}% inside the range, AUC ${got.auc.toFixed(3)}`);
+    console.log(`[PASS] ${name}: ${got.rides.toLocaleString("en-US")} real rides replayed, ${got.mae.toFixed(2)} min off, ${got.inside.toFixed(1)}% inside the range, AUC ${got.auc.toFixed(3)}`);
   }
 }

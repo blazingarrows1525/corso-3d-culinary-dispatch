@@ -109,7 +109,7 @@ export function ExploreClient({ restaurants, menuItems }: { restaurants: Restaur
             </Link>
           </>
         )}
-        . Point at a photo to see its heat.
+        .<span className="pointer-coarse:hidden"> Point at a photo to see its heat.</span>
       </p>
 
       {items.length === 0 ? (

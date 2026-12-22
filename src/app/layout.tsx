@@ -1,7 +1,8 @@
 import type { Metadata, Viewport } from "next";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { Archivo } from "next/font/google";
 import { AppShell } from "@/components/layout/AppShell";
+import { SESSION_COOKIE_NAME } from "@/lib/auth";
 import { buildMetadata, serializeJsonLd, websiteJsonLd } from "@/lib/seo";
 import "./globals.css";
 import "./experience.css";
@@ -30,6 +31,8 @@ export default async function RootLayout({
 }>) {
   const hdrs = await headers();
   const nonce = hdrs.get("x-nonce") ?? undefined;
+  // Without this cookie nobody is signed in, so pages can say so at once instead of asking the server first.
+  const maybeSignedIn = (await cookies()).has(SESSION_COOKIE_NAME);
 
   return (
     <html
@@ -42,7 +45,7 @@ export default async function RootLayout({
           nonce={nonce}
           dangerouslySetInnerHTML={{ __html: serializeJsonLd(websiteJsonLd()) }}
         />
-        <AppShell>{children}</AppShell>
+        <AppShell maybeSignedIn={maybeSignedIn}>{children}</AppShell>
       </body>
     </html>
   );
