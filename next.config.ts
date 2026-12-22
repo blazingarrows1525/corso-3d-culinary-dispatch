@@ -34,6 +34,11 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        // These names carry no version, so a changed photo can take a day to reach a returning visitor.
+        source: "/:folder(food|city|scans)/:file*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }],
+      },
     ];
   },
 };
