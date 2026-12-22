@@ -977,9 +977,11 @@ vec3 facade; vec3 inside; float winMask; float litAmt; vec3 litCol; float shop;`
     if (!this.route) return;
     const p = sampleRoute(this.route, t);
     this.beacon.position.copy(v3(p.x, 0.65, p.y));
-    let turn = p.heading - this.beacon.rotation.y;
-    turn = Math.atan2(Math.sin(turn), Math.cos(turn));
-    this.beacon.rotation.y += this.opts.still ? turn : turn * 0.14;
+    // Facing from just behind to just ahead rounds the corners, and is right however the rider got here.
+    const near = 6 / this.route.lengthM;
+    const from = sampleRoute(this.route, Math.max(0, t - near));
+    const to = sampleRoute(this.route, Math.min(1, t + near));
+    this.beacon.rotation.y = Math.atan2(to.y - from.y, to.x - from.x);
     if (this.routeMat) this.routeMat.uniforms.uAt.value = t;
   }
 
@@ -1225,6 +1227,13 @@ vec3 facade; vec3 inside; float winMask; float litAmt; vec3 litCol; float shop;`
   private step(dt: number) {
     this.shared.uClock.value += dt;
     const k = this.opts.still ? 1 : 1 - Math.exp(-dt * 5);
+    if (this.mode === "journey" && Math.abs(this.journey - this.journeyShown) > 0.2) {
+      // The visitor jumped, or arrived halfway down the page: cut there, since flying would go through buildings.
+      this.journeyShown = this.journey;
+      this.shown = rideFraction(this.journey);
+      this.placeBeacon(this.shown);
+      this.snapCamera = true;
+    }
     this.journeyShown += (this.journey - this.journeyShown) * k;
     const goal = this.mode === "journey" ? rideFraction(this.journeyShown) : this.progress;
     const before = this.shown;
