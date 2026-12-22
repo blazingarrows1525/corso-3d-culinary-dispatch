@@ -11,6 +11,7 @@ The full list, with a link to every photograph, scan and dataset, is published a
 | Streets | © OpenStreetMap contributors | ODbL |
 | Live weather | Open-Meteo | CC BY 4.0 |
 | Ride times and lateness | [Meituan and INFORMS TSL Research Challenge](https://github.com/meituan/Meituan-INFORMS-TSL-Research-Challenge) | **CC BY-NC 4.0** |
+| Archivo typeface, cut down, in `src/app/fonts` | The Archivo Project Authors | [SIL OFL 1.1](./src/app/fonts/Archivo-OFL.txt) |
 | Ambient occlusion pass, in `src/vendor` | three.js authors | MIT |
 
 This research was supported by data provided by Meituan.

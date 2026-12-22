@@ -290,7 +290,6 @@ export default function OrderTrackerPage() {
           <PhotoLens
             className="h-full"
             photoUrl={photo.src}
-            photoUrlLarge={photo.large}
             mapUrl={photo.map}
             label={`Heat view of ${lead?.name ?? "your order"}`}
             serveC={shownC}

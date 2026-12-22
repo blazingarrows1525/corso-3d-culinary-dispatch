@@ -65,6 +65,7 @@ const CITY: Source[] = [
   { what: "Parks", from: "NYC Open Data", href: "https://data.cityofnewyork.us/d/enfh-gkve", licence: "Open data" },
   { what: "Streets", from: "\u00a9 OpenStreetMap contributors", href: "https://www.openstreetmap.org/copyright", licence: "ODbL" },
   { what: "Weather, live", from: "Open-Meteo", href: "https://open-meteo.com/", licence: "CC BY 4.0" },
+  { what: "Typeface, Archivo", from: "The Archivo Project Authors", href: "https://github.com/Omnibus-Type/Archivo", licence: "SIL OFL 1.1" },
 ];
 
 const NUMBERS: Source[] = [

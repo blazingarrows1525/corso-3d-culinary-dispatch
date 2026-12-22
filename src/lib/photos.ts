@@ -27,7 +27,6 @@ const FULL = [
 export interface Photo {
   src: string;
   srcSet: string;
-  large: string;
   map: string;
 }
 
@@ -38,7 +37,6 @@ export function dishPhoto(id: string): Photo {
   return {
     src: url(640),
     srcSet: sizes.map((w) => `${url(w)} ${w}w`).join(", "),
-    large: url(sizes[sizes.length - 1]),
     map: `/food/${key}-map.webp`,
   };
 }

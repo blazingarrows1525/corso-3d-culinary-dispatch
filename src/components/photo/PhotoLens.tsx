@@ -14,7 +14,6 @@ import type { PhotoLensRenderer, PhotoLensState } from "./photo-lens-gl";
 export interface PhotoLensProps {
   /** Photo drawn into the canvas; the matching `<img>` is passed as children. */
   photoUrl: string;
-  photoUrlLarge?: string;
   mapUrl: string;
   label: string;
   serveC: number;
@@ -46,7 +45,6 @@ export interface PhotoLensProps {
 /** A food photograph with depth, movable light, steam and a thermal-camera lens. */
 export function PhotoLens({
   photoUrl,
-  photoUrlLarge,
   mapUrl,
   label,
   serveC,
@@ -206,8 +204,8 @@ export function PhotoLens({
         });
 
         const still = prefersReducedMotion();
-        const large = host.clientWidth * Math.min(2, window.devicePixelRatio) > 1000;
-        const url = (large && photoUrlLarge) || photoUrl;
+        // The size the browser already chose and downloaded for this screen, where there is one.
+        const url = host.querySelector("img")?.currentSrc || photoUrl;
         const { PhotoLensRenderer } = await import("./photo-lens-gl");
         const r = await PhotoLensRenderer.create(
           canvas,
