@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { Client } from "pg";
 import { getDb } from "./db";
-import { buildPgConfig } from "./db/pg-config";
+import { buildPgConfig, postgresUrl } from "./db/pg-config";
 import { invalidateSsrCache } from "./ssr-cache";
 
 interface PubSubEnvelope {
@@ -24,19 +24,12 @@ function getBus(): EventEmitter {
   return g.__corsoEventBus;
 }
 
-function getListenUrl(): string | null {
-  if (process.env.CORSO_DB_PATH === ":memory:") return null;
-  return (
-    process.env.DATABASE_URL_DIRECT?.trim() ||
-    process.env.DATABASE_URL?.trim() ||
-    process.env.POSTGRES_URL?.trim() ||
-    null
-  );
-}
+const listenUrl = () => postgresUrl("DATABASE_URL_DIRECT", "DATABASE_URL", "POSTGRES_URL");
 
 async function ensurePgListener(): Promise<void> {
-  const url = getListenUrl();
-  if (!url || g.__corsoPgListener) return;
+  if (g.__corsoPgListener) return;
+  const url = listenUrl();
+  if (!url) return;
   if (g.__corsoPgListenerConnecting) return g.__corsoPgListenerConnecting;
 
   g.__corsoPgListenerConnecting = (async () => {
@@ -75,7 +68,7 @@ async function ensurePgListener(): Promise<void> {
 }
 
 async function publishPgNotify(envelope: PubSubEnvelope): Promise<void> {
-  if (!getListenUrl()) return;
+  if (!listenUrl()) return;
   try {
     const db = await getDb();
     if (db.dialect === "postgres") {

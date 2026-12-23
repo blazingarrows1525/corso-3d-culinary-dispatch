@@ -12,6 +12,7 @@
     "lint": "eslint",
     "test": "tsx --test tests/security-and-domain.test.ts",
     "db:seed": "tsx scripts/seed.ts",
+    "db:connect": "node scripts/connect-database.mjs",
     "ml:check": "python ml/train_custody.py --check && npx tsx tests/ml-scale.mjs",
     "test:browser": "node tests/run-browser.mjs"
   },
