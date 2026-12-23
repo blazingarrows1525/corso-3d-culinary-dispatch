@@ -42,7 +42,8 @@ export function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     {
-      source: "/((?!_next/static|_next/image|favicon.ico).*)",
+      // Photos, map data and scans are plain files: running this for each of them would start a server per picture.
+      source: "/((?!_next/static|_next/image|favicon.ico|food/|city/|scans/).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },
