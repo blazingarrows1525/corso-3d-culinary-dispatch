@@ -5,6 +5,25 @@ const g = globalThis as typeof globalThis & {
   __corsoPgConfigCache?: Map<string, PoolConfig>;
 };
 
+const reported = new Set<string>();
+
+/**
+ * The first of these settings that holds a Postgres address. Anything else, such as a
+ * placeholder typed into a hosting dashboard, is ignored: connecting to it would fail every page.
+ */
+export function postgresUrl(...names: string[]): string | null {
+  if (process.env.CORSO_DB_PATH === ":memory:") return null;
+  for (const name of names) {
+    const value = process.env[name]?.trim();
+    if (!value) continue;
+    if (/^postgres(ql)?:\/\/./.test(value)) return value;
+    if (reported.has(name)) continue;
+    reported.add(name);
+    console.error(`[corso] ${name} is not a Postgres address, so it is ignored.`);
+  }
+  return null;
+}
+
 async function resolveViaPublicDns(hostname: string): Promise<string | null> {
   try {
     const resolver = new dns.promises.Resolver();
