@@ -4,7 +4,7 @@ import path from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { attachDatabasePool } from "@vercel/functions";
 import { Pool, type PoolClient } from "pg";
-import { buildPgConfig } from "./pg-config";
+import { buildPgConfig, postgresUrl } from "./pg-config";
 import type { DbClient, SqlRunResult } from "./types";
 
 export type { DbClient, SqlRunResult };
@@ -448,15 +448,6 @@ export async function runMigrations(db: DbClient): Promise<void> {
   );
 }
 
-function getPgConnectionString(): string | null {
-  if (process.env.CORSO_DB_PATH === ":memory:") return null;
-  return (
-    process.env.DATABASE_URL?.trim() ||
-    process.env.POSTGRES_URL?.trim() ||
-    null
-  );
-}
-
 export async function getDb(): Promise<DbClient> {
   if (g.__corsoDbClient && g.__corsoDbReady) {
     return g.__corsoDbClient;
@@ -475,7 +466,7 @@ export async function getDb(): Promise<DbClient> {
 
 async function initDb(): Promise<DbClient> {
 
-  const pgUrl = getPgConnectionString();
+  const pgUrl = postgresUrl("DATABASE_URL", "POSTGRES_URL");
   if (pgUrl) {
     const pgCfg = await buildPgConfig(pgUrl);
     const pool = new Pool({
@@ -506,7 +497,7 @@ async function initDb(): Promise<DbClient> {
   await seedDatabase(sqliteClient);
   if (process.env.VERCEL) {
     console.warn(
-      "[corso] DATABASE_URL is not set: using per-instance SQLite demo data. Data will not persist across instances."
+      "[corso] No Postgres address: using per-instance SQLite demo data. Data will not persist across instances."
     );
   }
 

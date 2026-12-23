@@ -14,6 +14,7 @@ import {
   verifySessionToken,
 } from "../src/lib/security";
 import { getDb, resetTestDatabase } from "../src/lib/db";
+import { postgresUrl } from "../src/lib/db/pg-config";
 import {
   advanceOrderStage,
   appendChatMessage,
@@ -617,5 +618,29 @@ test("A ride follows real streets from kerb to kerb and never cuts through a bui
     assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < 90, "it starts outside the kitchen");
     const named = streets.reduce((sum, s) => sum + s.metres, 0);
     assert.ok(named <= lengthM + 1, "street distances cannot add up to more than the ride");
+  }
+});
+
+test("A database setting that is not a Postgres address is ignored", () => {
+  const { CORSO_DB_PATH } = process.env;
+  delete process.env.CORSO_DB_PATH;
+  try {
+    for (const [value, expected] of [
+      ["none", null],
+      ["0", null],
+      ["", null],
+      ["https://example.com/db", null],
+      [" postgresql://u:p@host.example/db ", "postgresql://u:p@host.example/db"],
+    ]) {
+      process.env.TEST_DATABASE = value as string;
+      assert.equal(postgresUrl("TEST_DATABASE"), expected);
+    }
+    process.env.TEST_DATABASE = "none";
+    process.env.TEST_FALLBACK = "postgres://u:p@host.example/db";
+    assert.equal(postgresUrl("TEST_DATABASE", "TEST_FALLBACK"), "postgres://u:p@host.example/db");
+  } finally {
+    delete process.env.TEST_DATABASE;
+    delete process.env.TEST_FALLBACK;
+    if (CORSO_DB_PATH !== undefined) process.env.CORSO_DB_PATH = CORSO_DB_PATH;
   }
 });
