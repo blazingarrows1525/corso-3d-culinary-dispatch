@@ -21,6 +21,10 @@ async function apiRules() {
   assert.match(health.headers.get("content-security-policy") ?? "", /default-src 'self'/);
   assert.equal(health.headers.get("x-frame-options"), "DENY");
   assert.equal(health.headers.get("x-content-type-options"), "nosniff");
+  const photo = await fetch(`${BASE_URL}/food/item-ramen-black-320.webp`);
+  assert.equal(photo.status, 200);
+  assert.equal(photo.headers.get("x-corso-security-gateway"), null, "Photos must not wake up the server");
+  assert.match(photo.headers.get("cache-control"), /max-age=86400/);
 
   assert.equal((await api("/api/orders")).status, 401, "Orders need a sign-in");
   const login = await api("/api/auth/demo", json("POST", { role: "customer" }));
