@@ -19,6 +19,8 @@ npm run dev
 
 Leave `DATABASE_URL` out to use a local SQLite file. On a host with several servers, such as Vercel, set it to a Postgres URL. Without it every server keeps its own temporary database, so orders and sign-ins can disappear.
 
+`npm run db:connect` puts the Postgres address from `.env.local` on Vercel, prepares the tables and redeploys.
+
 `npm run db:seed` is safe to repeat. It fills an empty database and refreshes the menu text, and never touches prices, people or orders.
 
 ## What is real, modelled or made up
